@@ -6,7 +6,8 @@ import { allPaths, resolveDisplay, visibleChildren } from "@/lib/catalog/tree";
 import { categoryImage, sfeerfotos } from "@/lib/catalog/imagery";
 import { categorieInhoud } from "@/lib/inhoud/categorie";
 import { toListingItem, VORM_VAN_CATEGORIE } from "@/lib/catalog/view";
-import { buildListing } from "@/lib/catalog/listing";
+import { buildListing, lijstIndex, paginaPad } from "@/lib/catalog/listing";
+import { aantalPaginas } from "@/lib/catalog/filters";
 import { filterProfiel } from "@/data/filterprofielen";
 import type { CategoryNode } from "@/lib/catalog/types";
 import { routes } from "@/lib/routes";
@@ -21,7 +22,7 @@ import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { CategoryHeader } from "@/components/catalog/category-header";
 import { CategoryLanding } from "@/components/catalog/category-landing";
 import { SubcategoryStrip } from "@/components/catalog/subcategory-strip";
-import { ProductListing } from "@/components/catalog/product-listing";
+import { ProductListing, type Paginering } from "@/components/catalog/product-listing";
 import { PromoBanner } from "@/components/catalog/promo-banner";
 import { JsonLd } from "@/components/seo/json-ld";
 import { CollectieTracker } from "@/components/analytics/trackers";
@@ -39,19 +40,21 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const trail = await catalog.getCategoryTrail(node.id);
   const image = await categoryImage(node);
   const { intro } = await categorieInhoud(node);
-  // Gefilterde of "alle producten"-weergaven: noindex + canonical naar het kale pad
-  // (geen facet-explosie in de index, architectuur.md §Filters).
-  const gefilterd = Object.keys(await searchParams).length > 0;
+  // Indexeerbaar: de categorie zelf en haar pagina's (?pagina=N), elk met een canonical naar zichzelf.
+  // Gefilterde, gesorteerde of "alle producten"-weergaven: noindex + canonical naar de pagina waar
+  // ze bij horen (geen facet-explosie in de index, architectuur.md §Filters).
+  const { pagina, indexeerbaar } = lijstIndex(await searchParams);
   // "Effen behang", niet "Effen behang · Behang": de ouder enkel noemen als de naam hem nog niet zegt.
   const ouder = trail.at(-2);
   const zegtOuder = ouder && normalize(ouder.name).split(/\W+/).some((w) => w.length >= 4 && normalize(node.name).includes(w));
+  // Eigen zoektitel waar de naam de zoekvraag niet dekt (bv. "tapis plein"), zie data/categorie-seo.ts.
+  const titel = CATEGORIE_TITEL[node.id] ?? (zegtOuder ? node.name : trail.map((t) => t.name).reverse().join(" · "));
   return {
-    // Eigen zoektitel waar de naam de zoekvraag niet dekt (bv. "tapis plein"), zie data/categorie-seo.ts.
-    title: CATEGORIE_TITEL[node.id] ?? (zegtOuder ? node.name : trail.map((t) => t.name).reverse().join(" · ")),
+    title: pagina > 1 ? `${titel} – pagina ${pagina}` : titel,
     description: metaDescription(intro),
-    alternates: { canonical: routes.category(node) },
+    alternates: { canonical: paginaPad(routes.category(node), pagina) },
     openGraph: image ? { images: [{ url: image.src, alt: image.alt }] } : undefined,
-    ...(gefilterd ? { robots: { index: false, follow: true } } : {}),
+    ...(indexeerbaar ? {} : { robots: { index: false, follow: true } }),
   };
 }
 
@@ -72,6 +75,9 @@ async function stripData(nodes: CategoryNode[]) {
  *   daaronder alle producten van de categorie; `?weergave=producten` = enkel de lijst
  * - mixed (diepere categorie met kinderen): strook subcategorieën + productlijst
  * - products (eindcategorie): strook zustercategorieën + productlijst
+ *
+ * Vanaf pagina 2 (`?pagina=N`) toont elke categorie enkel de lijst: geen landing, intro of
+ * koopvragen. Die horen bij pagina 1, en wie doorbladert komt voor de producten.
  */
 export default async function CategoryPage({ params, searchParams }: Props) {
   const { pad } = await params;
@@ -103,11 +109,19 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const promo = <PromoBanner soort={maatwerk} />;
   // Eén filtersysteem; de filters en hun volgorde komen uit het profiel van de hoofdcategorie.
   const listing = buildListing(inCategory.map((p) => toListingItem(p)), sp, {}, VORM_VAN_CATEGORIE[node.id], filterProfiel(trail[0].id));
+  // Een pagina van de ongefilterde lijst die niet bestaat (voorbij de laatste) is een 404, geen
+  // kopie van de laatste pagina: anders heeft de lijst eindeloos veel adressen.
+  if (lijstIndex(sp).pagina > aantalPaginas(inCategory.length)) notFound();
+  // Pagina 2 of verder: enkel de lijst (zie hierboven).
+  const verder = listing.state.page > 1;
   // Koopvragen van deze categorie; niet op de kale lijstweergave (?weergave=producten) van een afdeling.
-  const vragen = weergave === "producten" ? [] : (CATEGORIE_VRAGEN[node.id] ?? []);
+  const vragen = weergave === "producten" || verder ? [] : (CATEGORIE_VRAGEN[node.id] ?? []);
   const faq = vragen.length > 0 ? <CategoryFaq naam={node.name} vragen={vragen} /> : null;
+  // Paginanummers onder de lijst. Op een afdeling staat de lijst van pagina 1 onderaan de landing
+  // (#alle-producten), en houdt `weergave=producten` de lijstweergave vast als de klant vanaf pagina 2 filtert.
+  const paginering: Paginering = display === "overview" ? { anker: "alle-producten", lijstParams: { weergave: "producten" } } : {};
 
-  if (display === "overview" && weergave !== "producten") {
+  if (display === "overview" && weergave !== "producten" && !verder) {
     const banner = await categoryImage(node);
     const subCards = await Promise.all(
       children.map(async (c) => ({
@@ -132,7 +146,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
           subCards={subCards}
           listing={
             <Suspense>
-              <ProductListing data={listing} promo={promo} />
+              <ProductListing data={listing} promo={promo} paginering={paginering} />
             </Suspense>
           }
           total={inCategory.length}
@@ -157,13 +171,14 @@ export default async function CategoryPage({ params, searchParams }: Props) {
     );
   }
 
-  const listCrumbs = weergave === "producten" ? [...crumbs, { label: "Alle producten" }] : crumbs;
+  // Het kruimelpad zegt waar de klant staat; de categorie zelf wordt dan een link terug naar pagina 1.
+  const listCrumbs = weergave === "producten" ? [...crumbs, { label: "Alle producten" }] : verder ? [...crumbs, { label: `Pagina ${listing.state.page}` }] : crumbs;
 
   return (
     <div className="shell-inset">
       {jsonLd}
       <Breadcrumbs items={listCrumbs} />
-      <CategoryHeader title={weergave === "producten" ? `Alle producten: ${node.name}` : node.name} intro={intro} />
+      <CategoryHeader title={weergave === "producten" ? `Alle producten: ${node.name}` : node.name} intro={verder ? undefined : intro} />
 
       {(display === "mixed" || display === "overview") && children.length > 0 && (
         <section aria-label={`Onderverdeling van ${node.name}`} className="mt-6">
@@ -179,7 +194,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
 
       <section aria-label={`Producten in ${node.name}`} className="mt-6">
         <Suspense>
-          <ProductListing data={listing} promo={promo} />
+          <ProductListing data={listing} promo={promo} paginering={paginering} />
         </Suspense>
       </section>
 

@@ -258,11 +258,39 @@ export type SortKey = (typeof SORTS)[number]["value"];
 /** Een sortering in de keuzelijst. De eerste van een lijst is de standaard en staat niet in de URL. */
 export type SortOption = { value: string; label: string };
 
-/** `sort` is een waarde uit de sorteringen van de lijst: SORTS, of bij zoeken ZOEK_SORTERINGEN (lib/zoeken). */
-export type ListState = { selection: Selection; sort: string; offersOnly: boolean; page: number };
+/**
+ * `sort` is een waarde uit de sorteringen van de lijst: SORTS, of bij zoeken ZOEK_SORTERINGEN (lib/zoeken).
+ *
+ * `page` is de eerste getoonde pagina (`?pagina=`), `lastPage` de laatste (`?tot=`). Een pagina
+ * heeft haar eigen producten: pagina 2 = product 49 tot 96. "Meer tonen" schuift enkel `lastPage`
+ * op, zodat de lijst langer wordt zonder van pagina te wisselen; zonder "meer tonen" zijn ze gelijk.
+ */
+export type ListState = { selection: Selection; sort: string; offersOnly: boolean; page: number; lastPage: number };
 
-/** Producten per "pagina" (meer laden). */
+/** Producten per pagina, en per klik op "meer tonen". */
 export const PAGE_SIZE = 48;
+
+/** Aantal pagina's van een lijst met `total` producten (minstens één, ook als ze leeg is). */
+export const aantalPaginas = (total: number) => Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+/**
+ * De paginanummers onder een lijst waarvan pagina `van` tot en met `tot` getoond wordt: de eerste,
+ * de laatste, wat getoond wordt en de buren ervan. `null` is een sprong ("…"); waar maar één
+ * nummer zou ontbreken, staat dat nummer er gewoon. Korte lijsten tonen alle nummers.
+ */
+export function paginaNummers(van: number, tot: number, totaal: number, allesTot = 7): (number | null)[] {
+  if (totaal <= allesTot) return Array.from({ length: totaal }, (_, i) => i + 1);
+  const kern = [1, van - 1, van, tot, tot + 1, totaal].filter((n) => n >= 1 && n <= totaal);
+  const rij = [...new Set(kern)].sort((a, b) => a - b);
+  const uit: (number | null)[] = [];
+  for (const [i, n] of rij.entries()) {
+    const gat = i === 0 ? 0 : n - rij[i - 1] - 1;
+    if (gat === 1) uit.push(n - 1);
+    else if (gat > 1) uit.push(null);
+    uit.push(n);
+  }
+  return uit;
+}
 
 export function applyFilters<T extends Filterable>(items: T[], selection: Selection, offersOnly: boolean, exceptKey?: string): T[] {
   const actief = Object.entries(selection)
@@ -401,7 +429,10 @@ export function labelFor(key: string, value: string, labels: FacetLabelMap = {},
 
 /* ---------------- URL ⇄ toestand ---------------- */
 
-const LIST_PARAMS = new Set(["sorteer", "pagina", "aanbieding", ...VERVALLEN_PARAMS, ...FACETS.map((f) => f.key)]);
+const LIST_PARAMS = new Set(["sorteer", "pagina", "tot", "aanbieding", ...VERVALLEN_PARAMS, ...FACETS.map((f) => f.key)]);
+
+/** Een paginanummer uit de URL; alles wat geen geheel getal vanaf 1 is, geeft `anders`. */
+const paginaUit = (raw: string | null, anders: number) => Math.max(anders, Number.parseInt(raw ?? "", 10) || anders);
 
 export function parseListState(params: URLSearchParams): ListState {
   const selection: Selection = {};
@@ -415,8 +446,10 @@ export function parseListState(params: URLSearchParams): ListState {
   }
   const sortRaw = params.get("sorteer");
   const sort = (SORTS.find((s) => s.value === sortRaw)?.value ?? "aanbevolen") as SortKey;
-  const page = Math.max(1, Number.parseInt(params.get("pagina") ?? "1", 10) || 1);
-  return { selection, sort, offersOnly: params.get("aanbieding") === "1", page };
+  const page = paginaUit(params.get("pagina"), 1);
+  // "Meer tonen" kan enkel verder gaan dan de eerste pagina, nooit terug.
+  const lastPage = paginaUit(params.get("tot"), page);
+  return { selection, sort, offersOnly: params.get("aanbieding") === "1", page, lastPage };
 }
 
 /**
@@ -437,6 +470,7 @@ export function serializeListState(state: ListState, current?: URLSearchParams, 
   if (state.offersOnly) params.set("aanbieding", "1");
   if (state.sort !== (eigen.standaardSort ?? "aanbevolen")) params.set("sorteer", state.sort);
   if (state.page > 1) params.set("pagina", String(state.page));
+  if (state.lastPage > state.page) params.set("tot", String(state.lastPage));
   const s = params.toString();
   return s ? `?${s}` : "";
 }

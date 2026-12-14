@@ -193,7 +193,7 @@ const STANDAARD: Record<string, { key: string; label: string; waarden?: Record<s
 };
 
 /** Parameters van de zoekpagina die geen filter zijn. */
-const GEEN_FILTER = new Set(["q", "sorteer", "pagina"]);
+const GEEN_FILTER = new Set(["q", "sorteer", "pagina", "tot"]);
 
 type Bron = {
   id: string;
@@ -367,7 +367,7 @@ async function zoekOverig(q: string, opties: StorefrontOpties): Promise<Pick<Zoe
 }
 
 /**
- * De zoekresultaten voor /zoeken: zoekterm, filters, sortering en pagina uit de URL. Gooit een fout
+ * De zoekresultaten voor /zoeken: zoekterm, filters, sortering en lengte van de lijst uit de URL. Gooit een fout
  * als Shopify niet antwoordt; de pagina toont dan een foutmelding.
  *
  * Verzoeken naar Shopify: staat er een mogelijke filter in de URL, dan eerst de filters van de
@@ -378,7 +378,9 @@ export async function zoekResultaten(q: string, searchParams: SearchParamsRecord
   const o: StorefrontOpties = { timeoutMs: TIMEOUT_MS, ...opties };
   const params = toUrlParams(searchParams);
   const sort = ZOEK_SORTERINGEN.find((s) => s.value === params.get("sorteer"))?.value ?? ZOEK_SORTERINGEN[0].value;
-  const page = Math.min(MAX_PAGINA, Math.max(1, Number.parseInt(params.get("pagina") ?? "1", 10) || 1));
+  // De zoekresultaten hebben geen losse pagina's (ze horen niet in de index): de lijst begint altijd
+  // vooraan en "meer tonen" verlengt haar met ?tot= (ListState › lastPage, lib/catalog/filters.ts).
+  const page = Math.min(MAX_PAGINA, Math.max(1, Number.parseInt(params.get("tot") ?? "1", 10) || 1));
 
   const overig = zoekOverig(q, o);
   const kanFilterZijn = [...params.keys()].some((k) => !GEEN_FILTER.has(k));
@@ -422,7 +424,7 @@ export async function zoekResultaten(q: string, searchParams: SearchParamsRecord
       hasMore: meer && page < MAX_PAGINA,
       afgekapt: gevonden.afgekapt || (meer && page >= MAX_PAGINA),
       groups: bouwGroepen(filters, bronnen, selection, PRICE_BUCKETS.map((_, i) => (facetten[`p${i}`]?.totalCount ?? 0) > 0)),
-      state: { selection, sort, offersOnly: false, page },
+      state: { selection, sort, offersOnly: false, page: 1, lastPage: page },
       hasOffers: false,
       sorts: ZOEK_SORTERINGEN,
     },

@@ -1,9 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useOptimistic, useRef, useState, useTransition, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import type { ListingData } from "@/lib/catalog/listing";
-import { activeFilterCount, labelFor, PAGE_SIZE, serializeListState, SORTS, VARIANT_FACETS, type FacetGroup, type FacetLabelMap, type ListState, type SortOption } from "@/lib/catalog/filters";
+import {
+  aantalPaginas,
+  activeFilterCount,
+  labelFor,
+  PAGE_SIZE,
+  paginaNummers,
+  serializeListState,
+  SORTS,
+  VARIANT_FACETS,
+  type FacetGroup,
+  type FacetLabelMap,
+  type ListState,
+  type SortOption,
+} from "@/lib/catalog/filters";
 import { normalize } from "@/lib/catalog/tekst";
 import { useWielBinnen } from "@/lib/site/scroll";
 import { headerHoogteGemeten, naarCssPx } from "@/lib/site/zoom";
@@ -20,6 +34,15 @@ const EERST_ZICHTBAAR = 8;
 const headerHoogte = () => headerHoogteGemeten(106);
 
 const VERTREK = "brunic-lijst-vertrek";
+
+/**
+ * Paginanummers onder een lijst waarvan elke pagina een eigen, indexeerbaar adres heeft.
+ * `anker`: het element waar de lijst begint op pagina 1, als dat niet bovenaan de pagina is
+ * (de landing van een afdeling). `lijstParams`: parameters die de lijstweergave vasthouden
+ * wanneer de klant vanaf pagina 2 of verder filtert of sorteert; pagina 1 van een gefilterde
+ * lijst krijgt ze ook.
+ */
+export type Paginering = { anker?: string; lijstParams?: Record<string, string> };
 
 function schrijfVertrekpositie(y: number | null) {
   try {
@@ -52,6 +75,10 @@ function leesVertrekpositie(): number | null {
  * Keuzes verschijnen meteen (optimistisch); het raster dimt tot de nieuwe lijst er is.
  * Desktop (filterknoppen) en mobiel (lade) gebruiken dezelfde groepen en dezelfde logica.
  *
+ * Paginering: "meer tonen" verlengt de lijst (?tot=), voor wie verder wil lezen. Met `paginering`
+ * staan eronder ook de paginanummers als gewone links (?pagina=): een zoekmachine klikt niet op
+ * een knop en bereikt de producten voorbij de eerste 48 enkel langs die links.
+ *
  * De zoekresultaten gebruiken dezelfde component met de filters en sorteringen van Shopify Search
  * (lib/zoeken/zoeken.ts): daar is het totaal niet altijd gekend (`data.total === null`) en tonen
  * de filterwaarden geen aantal.
@@ -62,8 +89,11 @@ export function ProductListing({
   emptyState,
   showOffersToggle = true,
   facetLabels = NO_LABELS,
+  paginering,
 }: {
   data: ListingData;
+  /** Toont de paginanummers. Enkel waar de pagina's zelf indexeerbaar zijn (categorie, merk). */
+  paginering?: Paginering;
   /** Labels voor filterwaarden die slugs zijn (bv. hoofdcategorie). */
   facetLabels?: FacetLabelMap;
   /** Brede campagnetegel die na de 8e kaart in het raster verschijnt (referentie). */
@@ -83,16 +113,21 @@ export function ProductListing({
   const naarBegin = useRef(false);
 
   const sorts: readonly SortOption[] = data.sorts ?? SORTS;
+  const lijstParams = paginering?.lijstParams;
   const update = useCallback(
     (next: Partial<ListState>, resetPage = true) => {
       if (resetPage) focusVanaf.current = null;
       naarBegin.current = resetPage;
-      const merged: ListState = { ...state, ...next, page: resetPage ? 1 : (next.page ?? state.page) };
+      // Een filter of sortering begint weer bij pagina 1; "meer tonen" schuift enkel de laatste pagina op.
+      const merged: ListState = { ...state, ...next, ...(resetPage ? { page: 1, lastPage: 1 } : {}) };
       // Andere parameters (?q=, ?weergave=) blijven staan. Gelezen bij de klik en niet via
       // useSearchParams: zo blijft de lijst in de server-HTML (geen client-side bailout).
+      const huidig = new URLSearchParams(window.location.search);
+      // Vanaf pagina 2 staat de klant in de lijstweergave; die blijft staan als hij filtert of sorteert.
+      if (resetPage && state.page > 1) for (const [k, v] of Object.entries(lijstParams ?? {})) huidig.set(k, v);
       // De filters van deze lijst: haar groepen en wat er gekozen is (bij zoeken staan ze niet in het register).
       const keys = [...new Set([...data.groups.map((g) => g.def.key), ...Object.keys(state.selection)])];
-      const url = `${pathname}${serializeListState(merged, new URLSearchParams(window.location.search), { keys, standaardSort: sorts[0].value })}`;
+      const url = `${pathname}${serializeListState(merged, huidig, { keys, standaardSort: sorts[0].value })}`;
       startTransition(() => {
         setOptimisticState(merged);
         // Een filter of sortering is een stap in de geschiedenis (de terugknop maakt hem ongedaan);
@@ -101,7 +136,7 @@ export function ProductListing({
         else router.replace(url, { scroll: false });
       });
     },
-    [state, router, pathname, setOptimisticState, data.groups, sorts],
+    [state, router, pathname, setOptimisticState, data.groups, sorts, lijstParams],
   );
 
   const toggleValue = (key: string, value: string) => {
@@ -118,6 +153,22 @@ export function ProductListing({
   const producten = (n: number) => `${n} ${n === 1 ? "product" : "producten"}`;
   const activeCount = activeFilterCount(state);
   const groupOf = (key: string) => groups.find((g) => g.def.key === key);
+
+  // Waar de getoonde producten staan in de hele lijst (van de server, niet de optimistische toestand).
+  const { page: eerstePagina, lastPage: laatstePagina } = data.state;
+  const vooraf = (eerstePagina - 1) * PAGE_SIZE;
+  const totEnMet = vooraf + shown.length;
+  const paginas = total === null ? 1 : aantalPaginas(total);
+  const paginaTekst = eerstePagina > 1 ? ` · pagina ${eerstePagina}${laatstePagina > eerstePagina ? `–${laatstePagina}` : ""} van ${paginas}` : "";
+  // Het adres van pagina n, met de filters en sortering van nu. Pagina 1 van de ongefilterde lijst
+  // is het adres zonder parameters: daar wijst ook de canonical van die pagina naar.
+  const gefilterd = activeFilterCount(data.state) > 0 || data.state.sort !== sorts[0].value;
+  const paginaHref = (n: number) => {
+    const keys = [...new Set([...groups.map((g) => g.def.key), ...Object.keys(data.state.selection)])];
+    const lijst = n === 1 && gefilterd && lijstParams ? new URLSearchParams(lijstParams) : undefined;
+    const anker = n === 1 && !gefilterd && paginering?.anker ? `#${paginering.anker}` : "";
+    return `${pathname}${serializeListState({ ...data.state, page: n, lastPage: n }, lijst, { keys, standaardSort: sorts[0].value })}${anker}`;
+  };
   const chipLabel = (key: string, value: string) => groupOf(key)?.options.find((o) => o.value === value)?.label ?? labelFor(key, value, facetLabels);
 
   // Kleeft de filterbalk (desktop)? Dan schuift hij mee omhoog wanneer de header inklapt
@@ -269,7 +320,7 @@ export function ProductListing({
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <p className="text-[14px] text-ink-80" role="status" aria-live="polite">
-            {pending ? "Bezig met filteren…" : total === null ? `${producten(shown.length)} getoond` : producten(total)}
+            {pending ? "Bezig met filteren…" : total === null ? `${producten(shown.length)} getoond` : `${producten(total)}${paginaTekst}`}
           </p>
           {showOffersToggle && hasOffers && (
             <label className="flex cursor-pointer items-center gap-3 text-[14px] font-medium">
@@ -384,11 +435,18 @@ export function ProductListing({
       {/* Meer laden (referentie: "Vous avez vu 49 produits sur 49") */}
       {shown.length > 0 && (
         <div className="mx-auto mt-10 flex max-w-sm flex-col items-center gap-3 text-center">
-          <p className="text-[14px] text-ink-80">{total === null ? `U hebt ${producten(shown.length)} bekeken` : `U hebt ${shown.length} van ${producten(total)} bekeken`}</p>
+          <p className="text-[14px] text-ink-80">
+            {total === null
+              ? `U hebt ${producten(shown.length)} bekeken`
+              : vooraf > 0
+                ? // Vanaf pagina 2 begint de lijst niet bij het eerste product: zeg welke er staan.
+                  `U bekijkt ${vooraf + 1}–${totEnMet} van ${producten(total)}`
+                : `U hebt ${shown.length} van ${producten(total)} bekeken`}
+          </p>
           {/* Zonder gekend totaal geen voortgangsbalk: die zou een einde tonen dat we niet kennen. */}
           {total !== null && (
             <div className="h-1 w-full overflow-hidden rounded-full bg-mist" aria-hidden="true">
-              <div className="h-full rounded-full bg-ink" style={{ width: `${(shown.length / total) * 100}%` }} />
+              <div className="h-full rounded-full bg-ink" style={{ width: `${(totEnMet / total) * 100}%` }} />
             </div>
           )}
           {data.afgekapt && !hasMore && <p className="text-[14px] text-ink-80">Dit zijn de best passende resultaten. Verfijn uw zoekopdracht of gebruik de filters om gerichter te zoeken.</p>}
@@ -398,15 +456,17 @@ export function ProductListing({
               disabled={pending}
               onClick={() => {
                 focusVanaf.current = { index: shown.length, scrollY: window.scrollY };
-                update({ page: state.page + 1 }, false);
+                update({ lastPage: state.lastPage + 1 }, false);
               }}
               className="btn btn-outline mt-2"
             >
-              {pending ? "Bezig met laden…" : total === null ? "Meer tonen" : `${Math.min(PAGE_SIZE, total - shown.length)} meer tonen`}
+              {pending ? "Bezig met laden…" : total === null ? "Meer tonen" : `${Math.min(PAGE_SIZE, total - totEnMet)} meer tonen`}
             </button>
           )}
         </div>
       )}
+
+      {paginering && shown.length > 0 && paginas > 1 && <Paginanummers van={eerstePagina} tot={laatstePagina} totaal={paginas} href={paginaHref} />}
 
       <Drawer
         open={drawerOpen}
@@ -442,6 +502,77 @@ export function ProductListing({
         </div>
       </Drawer>
     </div>
+  );
+}
+
+/**
+ * De pagina's van de lijst als gewone links: de rij met de pagina's rond de huidige, en bij een
+ * lange lijst daaronder alle pagina's in een uitklapblok. Zo ligt elke pagina op één klik van elke
+ * andere, voor de klant en voor een zoekmachine. Wat getoond wordt, is geen link.
+ *
+ * Geen prefetch: een rij links naar pagina's die per bezoek gerenderd worden, zou bij elk bezoek
+ * een reeks serverrenders starten voor pagina's die bijna niemand opent.
+ */
+function Paginanummers({ van, tot, totaal, href }: { van: number; tot: number; totaal: number; href: (n: number) => string }) {
+  // Op een smal scherm (320 px) iets smaller: de rij rond één pagina (‹ 1 … 4 5 6 … 57 ›) blijft dan op één regel.
+  const cel = "flex h-10 min-w-9 items-center justify-center rounded-full px-2 text-[14px] max-[359px]:min-w-8";
+  const nummer = (n: number) =>
+    n >= van && n <= tot ? (
+      <span aria-current={n === van ? "page" : undefined} className={`${cel} bg-ink font-medium text-white`}>
+        <span className="sr-only">Pagina </span>
+        {n}
+      </span>
+    ) : (
+      <Link href={href(n)} prefetch={false} className={`${cel} hover:bg-mist`}>
+        <span className="sr-only">Pagina </span>
+        {n}
+      </Link>
+    );
+  const rij = paginaNummers(van, tot, totaal);
+  // Het uitklapblok enkel als de rij nummers overslaat.
+  const ingekort = rij.includes(null);
+
+  return (
+    <nav aria-label="Pagina’s" className="mt-8 flex flex-col items-center gap-2">
+      <ul role="list" className="flex flex-wrap items-center justify-center gap-1 max-[359px]:gap-0.5">
+        {van > 1 && (
+          <li>
+            <Link href={href(van - 1)} prefetch={false} className={`${cel} hover:bg-mist`} aria-label="Vorige pagina">
+              <Icon name="chevronLeft" size={18} />
+            </Link>
+          </li>
+        )}
+        {rij.map((n, i) =>
+          n === null ? (
+            <li key={`sprong-${i}`} aria-hidden="true" className="flex h-10 min-w-5 items-center justify-center text-[14px] text-ink-60 max-[359px]:min-w-4">
+              …
+            </li>
+          ) : (
+            <li key={n}>{nummer(n)}</li>
+          ),
+        )}
+        {tot < totaal && (
+          <li>
+            <Link href={href(tot + 1)} prefetch={false} className={`${cel} hover:bg-mist`} aria-label="Volgende pagina">
+              <Icon name="chevronRight" size={18} />
+            </Link>
+          </li>
+        )}
+      </ul>
+      {ingekort && (
+        <details className="group w-full text-center">
+          <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1 px-2 text-[14px] font-medium underline underline-offset-2 [&::-webkit-details-marker]:hidden">
+            Alle {totaal} pagina’s
+            <Icon name="chevronDown" size={18} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <ul role="list" className="mx-auto mt-2 flex max-w-3xl flex-wrap justify-center gap-1">
+            {Array.from({ length: totaal }, (_, i) => i + 1).map((n) => (
+              <li key={n}>{nummer(n)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </nav>
   );
 }
 

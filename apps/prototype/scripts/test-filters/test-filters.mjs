@@ -15,7 +15,8 @@ const imp = (p) => import(new URL(`../../src/${p}`, import.meta.url).href);
 const { laadShopifyCatalogus } = await imp("lib/catalog/shopify-adapter.ts");
 const { buildCategoryTree, descendantIds } = await imp("lib/catalog/tree.ts");
 const { toListingItem } = await imp("lib/catalog/view.ts");
-const { buildListing } = await imp("lib/catalog/listing.ts");
+const L_ = await imp("lib/catalog/listing.ts");
+const { buildListing } = L_;
 const F = await imp("lib/catalog/filters.ts");
 const N = await imp("lib/catalog/facet-normalisatie.ts");
 const { filterProfiel, FILTERPROFIEL_GEMENGD } = await imp("data/filterprofielen.ts");
@@ -108,7 +109,7 @@ check("parse: labels, ID's en vervallen parameters", () => {
   const st = F.parseListState(new URLSearchParams("kleur=Grijs,Goud/metallic,grijs&prijs=25-50&sorteer=prijs-op&pagina=3&q=linnen&beschikbaarheid=op-voorraad&categorie=Behang"));
   assert.deepEqual(st.selection, { kleur: ["grijs", "goud-metallic"], prijs: ["25-50"], categorie: ["behang"] });
   assert.equal(st.sort, "prijs-op");
-  assert.equal(st.page, 3);
+  assert.deepEqual([st.page, st.lastPage], [3, 3]);
   const qs = F.serializeListState(st, new URLSearchParams("q=linnen&beschikbaarheid=op-voorraad&weergave=producten"));
   const p = new URLSearchParams(qs.slice(1));
   assert.equal(p.get("q"), "linnen");
@@ -118,10 +119,86 @@ check("parse: labels, ID's en vervallen parameters", () => {
   assert.deepEqual(F.parseListState(p), st);
 });
 check("parse: onzin in pagina/sorteer valt terug", () => {
-  const st = F.parseListState(new URLSearchParams("pagina=-4&sorteer=hack&kleur=,,"));
-  assert.equal(st.page, 1);
+  const st = F.parseListState(new URLSearchParams("pagina=-4&tot=abc&sorteer=hack&kleur=,,"));
+  assert.deepEqual([st.page, st.lastPage], [1, 1]);
   assert.equal(st.sort, "aanbevolen");
   assert.deepEqual(st.selection, {});
+});
+
+/* ---------------- paginering: URL, paginanummers, wat indexeerbaar is ---------------- */
+const leeg = { selection: {}, sort: "aanbevolen", offersOnly: false };
+check("paginering: ?pagina= is de eerste getoonde pagina, ?tot= de laatste", () => {
+  const p = (qs) => {
+    const st = F.parseListState(new URLSearchParams(qs));
+    return [st.page, st.lastPage];
+  };
+  assert.deepEqual(p(""), [1, 1]);
+  assert.deepEqual(p("pagina=3"), [3, 3]);
+  assert.deepEqual(p("tot=4"), [1, 4]);
+  assert.deepEqual(p("pagina=3&tot=5"), [3, 5]);
+  assert.deepEqual(p("pagina=3&tot=2"), [3, 3], "meer tonen gaat nooit terug");
+  assert.deepEqual(p("pagina=0&tot=0"), [1, 1]);
+  assert.equal(F.serializeListState({ ...leeg, page: 1, lastPage: 1 }), "");
+  assert.equal(F.serializeListState({ ...leeg, page: 3, lastPage: 3 }), "?pagina=3");
+  assert.equal(F.serializeListState({ ...leeg, page: 1, lastPage: 4 }), "?tot=4");
+  assert.equal(F.serializeListState({ ...leeg, page: 3, lastPage: 5 }), "?pagina=3&tot=5");
+  // Een oude ?tot= verdwijnt uit de URL zodra de lijst opnieuw bij één pagina begint (filter, sortering).
+  assert.equal(F.serializeListState({ ...leeg, selection: { kleur: ["grijs"] }, page: 1, lastPage: 1 }, new URLSearchParams("pagina=3&tot=5&weergave=producten")), "?weergave=producten&kleur=grijs");
+});
+check("paginering: aantal pagina's", () => {
+  assert.deepEqual([0, 1, 48, 49, 96, 97, 2670].map(F.aantalPaginas), [1, 1, 1, 2, 2, 3, 56]);
+});
+check("paginering: paginanummers — korte lijst volledig, lange lijst rond de huidige pagina", () => {
+  assert.deepEqual(F.paginaNummers(1, 1, 1), [1]);
+  assert.deepEqual(F.paginaNummers(3, 3, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(F.paginaNummers(1, 1, 56), [1, 2, null, 56]);
+  assert.deepEqual(F.paginaNummers(2, 2, 56), [1, 2, 3, null, 56]);
+  assert.deepEqual(F.paginaNummers(4, 4, 56), [1, 2, 3, 4, 5, null, 56], "één ontbrekend nummer staat er gewoon");
+  assert.deepEqual(F.paginaNummers(30, 30, 56), [1, null, 29, 30, 31, null, 56]);
+  assert.deepEqual(F.paginaNummers(55, 55, 56), [1, null, 54, 55, 56]);
+  assert.deepEqual(F.paginaNummers(56, 56, 56), [1, null, 55, 56]);
+  // Na "meer tonen" staan er meerdere pagina's: de eerste en de laatste daarvan, met hun buren.
+  assert.deepEqual(F.paginaNummers(1, 8, 56), [1, null, 8, 9, null, 56]);
+  assert.deepEqual(F.paginaNummers(3, 4, 56), [1, 2, 3, 4, 5, null, 56]);
+  for (const totaal of [8, 13, 34, 56]) {
+    for (let n = 1; n <= totaal; n++) {
+      const rij = F.paginaNummers(n, n, totaal);
+      const nummers = rij.filter((x) => x !== null);
+      assert.deepEqual(nummers, [...new Set(nummers)].sort((a, b) => a - b), `${n}/${totaal}: oplopend, geen dubbels`);
+      assert.ok(nummers.includes(1) && nummers.includes(totaal) && nummers.includes(n), `${n}/${totaal}: eerste, laatste en huidige`);
+      assert.ok(n === 1 || nummers.includes(n - 1), `${n}/${totaal}: vorige`);
+      assert.ok(n === totaal || nummers.includes(n + 1), `${n}/${totaal}: volgende`);
+      assert.ok(nummers.every((x) => x >= 1 && x <= totaal) && rij[0] !== null && rij.at(-1) !== null, `${n}/${totaal}: binnen de lijst`);
+      assert.ok(rij.every((x, i) => x !== null || rij[i - 1] !== null), `${n}/${totaal}: geen twee sprongen na elkaar`);
+    }
+  }
+});
+check("paginering: enkel het kale adres en ?pagina=N zijn indexeerbaar", () => {
+  const { lijstIndex, paginaPad } = L_;
+  const ja = (sp, pagina) => assert.deepEqual(lijstIndex(sp), { pagina, indexeerbaar: true }, JSON.stringify(sp));
+  const nee = (sp, pagina) => assert.deepEqual(lijstIndex(sp), { pagina, indexeerbaar: false }, JSON.stringify(sp));
+  ja({}, 1);
+  ja({ pagina: "2" }, 2);
+  ja({ pagina: "56" }, 56);
+  // Zelfde inhoud als een ander adres: noindex, canonical naar de nette schrijfwijze.
+  nee({ pagina: "1" }, 1);
+  nee({ pagina: "02" }, 2);
+  nee({ pagina: "2abc" }, 2);
+  nee({ pagina: ["2", "3"] }, 2);
+  nee({ pagina: "abc" }, 1);
+  // "Meer tonen", de lijstweergave en onbekende parameters horen bij hun pagina.
+  nee({ tot: "3" }, 1);
+  nee({ pagina: "3", tot: "5" }, 3);
+  nee({ weergave: "producten" }, 1);
+  nee({ weergave: "producten", pagina: "3" }, 3);
+  nee({ utm_source: "x", pagina: "3" }, 3);
+  // Gefilterd of gesorteerd: altijd bij pagina 1.
+  nee({ kleur: "grijs" }, 1);
+  nee({ kleur: "grijs", pagina: "3" }, 1);
+  nee({ sorteer: "naam", pagina: "3" }, 1);
+  nee({ aanbieding: "1", pagina: "3" }, 1);
+  assert.equal(paginaPad("/catalogus/behang", 1), "/catalogus/behang");
+  assert.equal(paginaPad("/catalogus/behang", 2), "/catalogus/behang?pagina=2");
 });
 
 /* ---------------- per hoofdcategorie, op de echte catalogus ---------------- */
@@ -252,19 +329,43 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
     assert.equal(r.total, L({ [g0.def.key]: a }).total);
     const titels = r.items.map((i) => i.title);
     assert.deepEqual(titels, [...titels].sort((p, q) => p.localeCompare(q, "nl")));
-    const prijs = L({ sorteer: "prijs-op", pagina: "999" }).items.map((i) => (i.pricing === "fixed" && i.price ? i.price.amount.amount : null));
+    const prijs = L({ sorteer: "prijs-op", tot: "999" }).items.map((i) => (i.pricing === "fixed" && i.price ? i.price.amount.amount : null));
     const vast = prijs.filter((p) => p !== null);
     assert.deepEqual(vast, [...vast].sort((p, q) => p - q));
     assert.ok(prijs.indexOf(null) === -1 || prijs.slice(prijs.indexOf(null)).every((p) => p === null), "op aanvraag niet achteraan");
   });
 
-  // Paginering: pagina 2 = 96 kaarten (of alles), zelfde volgorde als pagina 1.
-  check(`${naam}: paginering`, () => {
-    const p1 = L({});
-    const p2 = L({ pagina: "2" });
-    assert.equal(p2.items.length, Math.min(2 * F.PAGE_SIZE, items.length));
-    assert.deepEqual(p2.items.slice(0, F.PAGE_SIZE).map((i) => i.id), p1.items.map((i) => i.id));
-    assert.equal(new Set(L({ pagina: "999" }).items.map((i) => i.id)).size, items.length, "dubbele of ontbrekende producten over de pagina's");
+  // Paginering: elke pagina heeft haar eigen 48 producten; "meer tonen" (?tot=) verlengt de lijst.
+  const kaartIds = (sp) => L(sp).items.map((i) => i.id);
+  const paginas = F.aantalPaginas(items.length);
+  const alles = kaartIds({ tot: "999" });
+  check(`${naam}: paginering: de pagina's samen zijn de hele lijst, elk product één keer, in dezelfde volgorde`, () => {
+    assert.equal(alles.length, items.length);
+    assert.equal(new Set(alles).size, items.length, "dubbele of ontbrekende producten");
+    const perPagina = Array.from({ length: paginas }, (_, i) => kaartIds({ pagina: String(i + 1) }));
+    assert.deepEqual(perPagina.flat(), alles);
+    assert.ok(perPagina.slice(0, -1).every((p) => p.length === F.PAGE_SIZE), "enkel de laatste pagina mag korter zijn");
+    assert.deepEqual(kaartIds({ pagina: "1" }), kaartIds({}));
+  });
+  check(`${naam}: paginering: "meer tonen" verlengt de lijst vanaf de huidige pagina`, () => {
+    assert.deepEqual(kaartIds({ tot: "2" }), alles.slice(0, 2 * F.PAGE_SIZE));
+    assert.deepEqual(kaartIds({ pagina: "2", tot: "3" }), alles.slice(F.PAGE_SIZE, 3 * F.PAGE_SIZE));
+    assert.deepEqual(kaartIds({ pagina: "2", tot: "1" }), kaartIds({ pagina: "2" }), "tot vóór de pagina telt niet");
+    const eerste = L({});
+    assert.equal(eerste.hasMore, paginas > 1);
+    assert.deepEqual([eerste.state.page, eerste.state.lastPage], [1, 1]);
+    const laatste = L({ pagina: String(paginas) });
+    assert.equal(laatste.hasMore, false);
+    assert.equal(L({ pagina: "2", tot: "999" }).hasMore, false);
+  });
+  check(`${naam}: paginering: voorbij het einde = de laatste pagina, ook na een filter`, () => {
+    const ver = L({ pagina: "9999" });
+    assert.deepEqual([ver.state.page, ver.state.lastPage], [paginas, paginas]);
+    assert.deepEqual(ver.items.map((i) => i.id), kaartIds({ pagina: String(paginas) }));
+    const g = basis.groups[0];
+    const gefilterd = L({ [g.def.key]: g.options[0].value, pagina: "9999" });
+    assert.equal(gefilterd.state.page, F.aantalPaginas(gefilterd.total));
+    assert.ok(gefilterd.items.length > 0, "een gefilterde lijst voorbij haar einde is niet leeg");
   });
 
   // Oude links met labels werken nog; vervallen en niet-getoonde filters filteren niet stilletjes.
@@ -295,7 +396,7 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
   };
   check(`${naam}: de kaart volgt de kleurfilter`, () => {
     for (const o of basis.groups.find((g) => g.def.key === "kleur")?.options ?? []) {
-      for (const kaart of L({ kleur: o.value, pagina: "999" }).items) {
+      for (const kaart of L({ kleur: o.value, tot: "999" }).items) {
         const { p, v } = kaartVariant(kaart);
         const opVariant = p.variants.some((x) => (x.kleurfamilies ?? []).map(F.waardeId).includes(o.value));
         if (!opVariant) continue; // de kleur staat enkel op het product: elke variant telt
@@ -322,7 +423,7 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
   check("prijsfilter: een tapijt staat in elke klasse waarin een van zijn maten valt", () => {
     for (const b of klassen) {
       const verwacht = metPrijs.filter((p) => p.variants.some((v) => inKlasse(v, b))).map((p) => p.id).sort();
-      assert.deepEqual(L({ prijs: b.value, pagina: "999" }).items.map((i) => i.id).sort(), verwacht, b.value);
+      assert.deepEqual(L({ prijs: b.value, tot: "999" }).items.map((i) => i.id).sort(), verwacht, b.value);
     }
   });
   check("maat + prijs: de prijs geldt voor een maat in die klasse", () => {
@@ -338,7 +439,7 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
   });
   check("prijsfilter: de kaart toont een prijs in de gekozen klasse en de link opent daarop", () => {
     for (const b of klassen) {
-      for (const k of L({ prijs: b.value, pagina: "999" }).items) {
+      for (const k of L({ prijs: b.value, tot: "999" }).items) {
         const prijs = k.price?.amount.amount;
         assert.ok(prijs >= b.min && prijs < b.max, `${k.slug}: € ${prijs} bij ${b.value}`);
         const p = tapijten.find((x) => x.id === k.id);
@@ -348,11 +449,11 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
     }
   });
   check("sorteren op prijs volgt de prijs op de kaart", () => {
-    const prijzen = L({ prijs: "250-plus", sorteer: "prijs-op", pagina: "999" }).items.map((k) => k.price.amount.amount);
+    const prijzen = L({ prijs: "250-plus", sorteer: "prijs-op", tot: "999" }).items.map((k) => k.price.amount.amount);
     assert.deepEqual(prijzen, [...prijzen].sort((a, b) => a - b));
   });
   check("vormfilter: de kaart linkt naar een maat in die vorm", () => {
-    for (const k of L({ vorm: "rond", pagina: "999" }).items) {
+    for (const k of L({ vorm: "rond", tot: "999" }).items) {
       const p = tapijten.find((x) => x.id === k.id);
       const v = k.variantId ? p.variants.find((x) => x.id === k.variantId) : standaardVariant(p);
       assert.equal(v.vorm, "Rond", k.slug);
@@ -372,8 +473,8 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
   ];
   const vormLijsten = [["Rond"], ["Organisch"]].flatMap(([vorm]) => [{}, ...opties("maat").map((maat) => ({ maat })), ...opties("kleur").map((kleur) => ({ kleur }))].map((keuze) => ({ keuze, vorm })));
   const alleKaarten = [
-    ...lijstKeuzes.flatMap((keuze) => L({ ...keuze, pagina: "999" }).items.map((k) => ({ k, keuze }))),
-    ...vormLijsten.flatMap(({ keuze, vorm }) => buildListing(items, { ...keuze, pagina: "999" }, {}, vorm, filterProfiel("c03")).items.map((k) => ({ k, keuze, vorm }))),
+    ...lijstKeuzes.flatMap((keuze) => L({ ...keuze, tot: "999" }).items.map((k) => ({ k, keuze }))),
+    ...vormLijsten.flatMap(({ keuze, vorm }) => buildListing(items, { ...keuze, tot: "999" }, {}, vorm, filterProfiel("c03")).items.map((k) => ({ k, keuze, vorm }))),
   ];
   const perId = new Map(tapijten.map((p) => [p.id, p]));
   const variantVan = (p, id) => (id ? p.variants.find((x) => x.id === id) : standaardVariant(p));

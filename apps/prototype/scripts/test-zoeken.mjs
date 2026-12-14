@@ -133,7 +133,7 @@ for (const [i, [q, soort, verwacht]] of REEKS.entries()) {
   // Genoeg pagina's om een verwacht minimum te kunnen tellen.
   const pagina = verwacht.soort === "min" ? Math.ceil(verwacht.waarde / PAGE_SIZE) : 1;
   try {
-    const r = await zoek(q, { pagina: String(pagina) });
+    const r = await zoek(q, { tot: String(pagina) });
     regels.push({ nr: i + 1, q, soort, verwacht, ...beoordeel(verwacht, r), eerste: r.listing.items.slice(0, 3).map((k) => k.title).join(" | ") });
   } catch (e) {
     regels.push({ nr: i + 1, q, soort, verwacht, ok: false, detail: `FOUT ${e.message.slice(0, 80)}`, eerste: "" });
@@ -188,7 +188,7 @@ await check("zoekterm: spaties, lengte en dubbelepunt", () => {
 });
 
 await check("smalle zoekopdracht: totaal = aantal kaarten, geen dubbels, geen 'meer'", async () => {
-  const r = await zoek("rampur", { pagina: "20" });
+  const r = await zoek("rampur", { tot: "20" });
   assert.equal(typeof r.listing.total, "number");
   assert.equal(r.listing.total, r.listing.items.length);
   assert.equal(new Set(slugs(r)).size, r.listing.items.length);
@@ -200,14 +200,21 @@ await check("brede zoekopdracht: geen totaal, wel 'meer', pagina 2 begint met pa
   assert.equal(een.listing.total, null, "een totaal dat Shopify afkapt op 1000 mag niet getoond worden");
   assert.equal(een.listing.items.length, PAGE_SIZE);
   assert.equal(een.listing.hasMore, true);
-  const twee = await zoek("behang", { pagina: "2" });
+  assert.deepEqual([een.listing.state.page, een.listing.state.lastPage], [1, 1]);
+  const twee = await zoek("behang", { tot: "2" });
   assert.equal(twee.listing.items.length, 2 * PAGE_SIZE);
   assert.deepEqual(slugs(twee).slice(0, PAGE_SIZE), slugs(een));
   assert.equal(new Set(slugs(twee)).size, 2 * PAGE_SIZE);
+  // De lijst begint altijd vooraan; "meer tonen" telt verder vanaf de laatste getoonde pagina.
+  assert.deepEqual([twee.listing.state.page, twee.listing.state.lastPage], [1, 2]);
+});
+
+await check("zoeken heeft geen losse pagina's: ?pagina= verandert de lijst niet", async () => {
+  assert.deepEqual(slugs(await zoek("behang", { pagina: "3" })), slugs(await zoek("behang")));
 });
 
 await check("laatste pagina van een afgekapte lijst: geen 'meer', geen totaal, wel de melding", async () => {
-  const r = await zoek("behang", { pagina: "999" });
+  const r = await zoek("behang", { tot: "999" });
   assert.equal(r.listing.hasMore, false);
   assert.equal(r.listing.total, null);
   assert.equal(r.listing.afgekapt, true);
@@ -215,7 +222,7 @@ await check("laatste pagina van een afgekapte lijst: geen 'meer', geen totaal, w
 });
 
 await check("filters: enkel werkende filters, OF binnen een filter, EN tussen filters", async () => {
-  const basis = await zoek("vloerkleed", { pagina: "999" });
+  const basis = await zoek("vloerkleed", { tot: "999" });
   const groepen = basis.listing.groups;
   assert.ok(groepen.length >= 2, `te weinig filters: ${groepen.map((g) => g.def.key).join(",")}`);
   for (const g of groepen) {
@@ -226,7 +233,7 @@ await check("filters: enkel werkende filters, OF binnen een filter, EN tussen fi
   const lijsten = groepen.filter((g) => g.def.kind !== "bucket");
   const [a, b] = lijsten;
   const [a1, a2] = a.options;
-  const telt = async (sp) => (await zoek("vloerkleed", { ...sp, pagina: "999" })).listing.items.length;
+  const telt = async (sp) => (await zoek("vloerkleed", { ...sp, tot: "999" })).listing.items.length;
   const nA1 = await telt({ [a.def.key]: a1.value });
   const nA2 = await telt({ [a.def.key]: a2.value });
   const nOf = await telt({ [a.def.key]: `${a1.value},${a2.value}` });
@@ -240,10 +247,10 @@ await check("filters: enkel werkende filters, OF binnen een filter, EN tussen fi
 await check("filters: de keuze uit de URL komt terug in de toestand, onzin valt weg", async () => {
   const basis = await zoek("vloerkleed");
   const g = basis.listing.groups.find((x) => x.def.kind !== "bucket");
-  const r = await zoek("vloerkleed", { [g.def.key]: `${g.options[0].value},bestaat-niet`, onbekend: "x", sorteer: "hack", pagina: "-3" });
+  const r = await zoek("vloerkleed", { [g.def.key]: `${g.options[0].value},bestaat-niet`, onbekend: "x", sorteer: "hack", pagina: "-3", tot: "-3" });
   assert.deepEqual(r.listing.state.selection, { [g.def.key]: [g.options[0].value] });
   assert.equal(r.listing.state.sort, ZOEK_SORTERINGEN[0].value);
-  assert.equal(r.listing.state.page, 1);
+  assert.deepEqual([r.listing.state.page, r.listing.state.lastPage], [1, 1]);
   assert.equal(r.gefilterd, true);
   assert.ok(r.listing.groups.find((x) => x.def.key === g.def.key).options.some((o) => o.value === g.options[0].value), "de gekozen waarde blijft afvinkbaar");
 });
@@ -284,7 +291,7 @@ const etalageMetPrijs = new Set();
 for (const q of ["rampur", "vloerkleed"]) {
   await check(`sorteren op prijs (${q}): oplopend en aflopend, 'op aanvraag' achteraan`, async () => {
     for (const [sorteer, richting] of [["prijs-op", 1], ["prijs-af", -1]]) {
-      const r = await zoek(q, { sorteer, pagina: "3" });
+      const r = await zoek(q, { sorteer, tot: "3" });
       const prijzen = r.listing.items.map(bedrag);
       const laatsteMetPrijs = prijzen.findLastIndex((p) => p !== null);
       const ertussen = r.listing.items.filter((k, i) => bedrag(k) === null && i < laatsteMetPrijs);
@@ -303,7 +310,7 @@ await check("sorteren en filteren blijven behouden bij de volgende pagina", asyn
   const g = basis.listing.groups.find((x) => x.def.kind !== "bucket");
   const sp = { [g.def.key]: g.options[0].value, sorteer: "prijs-af" };
   const een = await zoek("vloerkleed", sp);
-  const twee = await zoek("vloerkleed", { ...sp, pagina: "2" });
+  const twee = await zoek("vloerkleed", { ...sp, tot: "2" });
   assert.deepEqual(twee.listing.state.selection, een.listing.state.selection);
   assert.equal(twee.listing.state.sort, "prijs-af");
   assert.deepEqual(slugs(twee).slice(0, een.listing.items.length), slugs(een));
