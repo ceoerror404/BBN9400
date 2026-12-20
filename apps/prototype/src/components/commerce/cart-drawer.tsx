@@ -10,6 +10,7 @@ import { QuantityStepper } from "@/components/product/quantity-input";
 import { formatMoney, lineTotal, UNIT_SUFFIX } from "@/lib/catalog/product";
 import { routes } from "@/lib/routes";
 import { useAfrekenen, useMand, type MandRij } from "@/lib/store/use-mand";
+import { GratisVerzending } from "./gratis-verzending";
 
 /**
  * De winkelmand als zijpaneel: opent na "In winkelmand" (met een korte bevestiging) en via het
@@ -23,6 +24,7 @@ export function CartDrawer({
   open,
   voorladen,
   toegevoegd,
+  gratisVerzendingVanaf,
   onClose,
 }: {
   open: boolean;
@@ -30,9 +32,10 @@ export function CartDrawer({
   voorladen: boolean;
   /** De variant die net toegevoegd werd; `vers` zolang de bevestiging zichtbaar is. */
   toegevoegd: { variantId: string; vers: boolean } | null;
+  gratisVerzendingVanaf: number;
   onClose: () => void;
 }) {
-  const { cart, rijen, geldig, geblokkeerd, subtotaal, laden } = useMand(open || voorladen);
+  const { cart, rijen, geldig, geblokkeerd, subtotaal, bestelwaarde, laden } = useMand(open || voorladen);
   const kassa = useAfrekenen();
   const inhoud = useRef<HTMLDivElement>(null);
   const [verwijderd, setVerwijderd] = useState("");
@@ -84,6 +87,9 @@ export function CartDrawer({
                 {geblokkeerd.length === 1 ? "Eén product is" : `${geblokkeerd.length} producten zijn`} niet online te koop (prijs op aanvraag of uitverkocht). Verwijder{" "}
                 {geblokkeerd.length === 1 ? "het" : "ze"} om te kunnen afrekenen.
               </p>
+            )}
+            {!laden && geldig.length > 0 && (
+              <GratisVerzending land={cart.land} bestelwaarde={bestelwaarde} vanaf={gratisVerzendingVanaf} className="mb-3 [@media(max-height:520px)]:mb-2 [@media(max-height:520px)]:py-1" />
             )}
             <div className="flex items-baseline justify-between gap-4">
               <p className="text-base font-semibold">

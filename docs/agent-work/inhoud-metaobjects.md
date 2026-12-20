@@ -18,6 +18,7 @@ Brunic past zelf teksten en foto's van de site aan in de Shopify-admin (**Inhoud
 | `pagina_home` + `onderdeel_tegel` | Pagina \| Home, Onderdeel \| Tegel | ✅ 19/10 (`lib/inhoud/home.ts`) |
 | `categorie_inhoud` | Categorie \| Tekst en foto | ✅ 19/10 (`lib/inhoud/categorie.ts`): ondertitel, intro, foto (banner + tegels + menu) |
 | `website_algemeen` | Website \| Algemeen | ⬜ (vervangt `SITE` in `lib/site/config.ts`: adres, uren, telefoon, socials, logo) |
+| `website_algemeen`, veld `gratis_verzending_vanaf` (decimaal getal) | Gratis verzending in België vanaf (€) | ✅ 20/12/2026 (`lib/inhoud/verzending.ts`): drempel in de zwarte balk en de winkelmandmelding. Leeg of onbestaand = € 100 (`lib/site/verzending.ts`). **Enkel de boodschap:** de tarieven zelf staan bij de markt België; altijd eerst die aanpassen. Het veld moet nog aangemaakt worden in Shopify. |
 | `website_header_footer` + `onderdeel_servicebericht`, `onderdeel_pluspunt` | Website \| Header en footer | ⬜ (servicebalk, USP-band, footer) |
 | `pagina_catalogus`, `pagina_merken`, `pagina_nieuw_binnen`, `pagina_aanbiedingen` | Pagina \| … | ⬜ (titel + intro, eenvoudig) |
 | `merk` | Merk \| Logo en foto | ⬜ (`data/merken.ts`) |

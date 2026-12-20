@@ -22,6 +22,8 @@ import type { CartLine } from "@/lib/catalog/types";
  */
 
 const EINDPUNT = "/api/cart";
+/** De site verkoopt enkel in België (lib/shopify/hydrogen.ts → shopifyI18n): elke nieuwe mand krijgt dit land. */
+export const LAND_VAN_DE_SITE = "BE";
 const kortId = (gid: string) => gid.split("/").pop() ?? gid;
 const variantGid = (id: string) => (id.startsWith("gid://") ? id : `gid://shopify/ProductVariant/${id}`);
 
@@ -104,6 +106,23 @@ function kosten(): MandKosten {
   }
   kostenCache = uit.size ? uit : GEEN_KOSTEN;
   return kostenCache;
+}
+
+/**
+ * Korting op de hele bestelling (kortingscode, automatische korting), in euro: wat Shopify van het
+ * totaal aftrekt bovenop de bedragen per regel. Tijdens een wijziging de laatst bevestigde waarde.
+ */
+function bestelkorting(): number {
+  const cart = toestand.cart;
+  if (!cart || cart.cost.totalAmount.currencyCode !== "EUR") return 0;
+  const regelsInCenten = cart.lines.nodes.reduce((som, l) => som + Math.round(Number(l.cost.totalAmount.amount) * 100), 0);
+  const korting = regelsInCenten - Math.round(Number(cart.cost.totalAmount.amount) * 100);
+  return korting > 0 ? korting / 100 : 0;
+}
+
+/** Het land van levering op de mand. Nog geen mand, of geen land erop: de markt van de site. */
+function land(): string {
+  return (toestand.cart?.buyerIdentity as { countryCode?: string | null } | undefined)?.countryCode ?? LAND_VAN_DE_SITE;
 }
 
 /* ---------------- verkeer met /api/cart ---------------- */
@@ -316,7 +335,9 @@ export function useShopifyCart() {
     () => SERVER.fout,
   );
   const bedragen = useSyncExternalStore(subscribe, kosten, () => GEEN_KOSTEN);
-  return { lines, hydrated, bezig, fout, kosten: bedragen, count: lines.length, ...shopifyCart };
+  const korting = useSyncExternalStore(subscribe, bestelkorting, () => 0);
+  const leverland = useSyncExternalStore(subscribe, land, () => LAND_VAN_DE_SITE);
+  return { lines, hydrated, bezig, fout, kosten: bedragen, bestelkorting: korting, land: leverland, count: lines.length, ...shopifyCart };
 }
 
 /* ---------------- voor Shopify's cart-tracker ---------------- */

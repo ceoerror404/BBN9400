@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SHOPIFY_CART, useCart } from "@/lib/store/stores";
+import { GRATIS_VERZENDING_VANAF } from "@/lib/site/verzending";
 import { WinkelmandMetingen } from "@/components/analytics/winkelmand-metingen";
 import { CartDrawer } from "./cart-drawer";
 import { KassaOpvolging } from "./kassa-opvolging";
@@ -27,9 +28,17 @@ type CartUi = {
   openMand: () => void;
   /** De productgegevens van de mand alvast ophalen (de klant wijst het icoon aan). */
   voorlaad: () => void;
+  /** Gratis verzending in België vanaf dit bedrag, in euro (lib/inhoud/verzending.ts). */
+  gratisVerzendingVanaf: number;
 };
 
-const Ctx = createContext<CartUi>({ voegToe: async () => ({ status: "bezig" }), bezigMet: null, openMand: () => {}, voorlaad: () => {} });
+const Ctx = createContext<CartUi>({
+  voegToe: async () => ({ status: "bezig" }),
+  bezigMet: null,
+  openMand: () => {},
+  voorlaad: () => {},
+  gratisVerzendingVanaf: GRATIS_VERZENDING_VANAF,
+});
 
 export function useCartUi() {
   return useContext(Ctx);
@@ -46,7 +55,7 @@ const BEVESTIGING_MS = 5000;
  * winkelmand". Mislukt het, dan opent er niets en krijgt de aanroeper de melding terug. Zolang
  * een toevoeging loopt, doet een tweede klik niets: zo telt een dubbelklik nooit dubbel.
  */
-export function CartUiProvider({ children }: { children: ReactNode }) {
+export function CartUiProvider({ gratisVerzendingVanaf, children }: { gratisVerzendingVanaf: number; children: ReactNode }) {
   const { add, bevestigd, wisFout } = useCart();
   const [open, setOpen] = useState(false);
   const [toegevoegd, setToegevoegd] = useState<{ variantId: string; vers: boolean } | null>(null);
@@ -105,14 +114,14 @@ export function CartUiProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const value = useMemo(() => ({ voegToe, bezigMet, openMand, voorlaad }), [voegToe, bezigMet, openMand, voorlaad]);
+  const value = useMemo(() => ({ voegToe, bezigMet, openMand, voorlaad, gratisVerzendingVanaf }), [voegToe, bezigMet, openMand, voorlaad, gratisVerzendingVanaf]);
 
   return (
     <Ctx.Provider value={value}>
       {children}
       <KassaOpvolging />
       {SHOPIFY_CART && <WinkelmandMetingen />}
-      <CartDrawer open={open} voorladen={voorladen} toegevoegd={toegevoegd} onClose={close} />
+      <CartDrawer open={open} voorladen={voorladen} toegevoegd={toegevoegd} gratisVerzendingVanaf={gratisVerzendingVanaf} onClose={close} />
     </Ctx.Provider>
   );
 }

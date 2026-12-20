@@ -10,6 +10,8 @@ import { ImageSlot } from "@/components/ui/image-slot";
 import { Icon } from "@/components/ui/icon";
 import { QuantityInput } from "@/components/product/quantity-input";
 import { SearchBox } from "@/components/layout/search-box";
+import { useCartUi } from "./cart-ui";
+import { GratisVerzending } from "./gratis-verzending";
 import { RecentlyViewed } from "./recently-viewed";
 
 /**
@@ -19,7 +21,8 @@ import { RecentlyViewed } from "./recently-viewed";
  * door naar de beveiligde Shopify-kassa.
  */
 export function CartView({ departments }: { departments: ReactNode }) {
-  const { cart, rijen: rows, geldig: valid, geblokkeerd, subtotaal: subtotal, besparing: savings, laden } = useMand();
+  const { cart, rijen: rows, geldig: valid, geblokkeerd, subtotaal: subtotal, bestelwaarde, besparing: savings, laden } = useMand();
+  const { gratisVerzendingVanaf } = useCartUi();
   const wish = useWishlist();
   const { afrekenen, bezig, fout: kassaFout } = useAfrekenen();
 
@@ -181,6 +184,7 @@ export function CartView({ departments }: { departments: ReactNode }) {
               <dd>{valid.length ? formatMoney(subtotal) : "Op aanvraag"}</dd>
             </div>
           </dl>
+          {valid.length > 0 && <GratisVerzending land={cart.land} bestelwaarde={bestelwaarde} vanaf={gratisVerzendingVanaf} className="mt-4" />}
           {geblokkeerd.length > 0 && (
             <div role="note" className="mt-5 rounded-[var(--radius-field)] bg-mist p-4 text-[13px] text-ink-80">
               <p>

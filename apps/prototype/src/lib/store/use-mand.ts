@@ -67,13 +67,15 @@ export function useMand(actief = true) {
   const geblokkeerd = rijen.filter((r) => r.aanvraag || r.uitverkocht);
   // Elke regel is al afgerond op de cent; optellen in centen, zonder zwevendekommafouten.
   const subtotaal = geldig.reduce((cents, r) => cents + Math.round(r.bedrag!.totaal * 100), 0) / 100;
+  // Na korting: op dit bedrag kiest Shopify het verzendtarief (lib/site/verzending.ts).
+  const bestelwaarde = Math.max(0, subtotaal - cart.bestelkorting);
   const besparing =
     geldig.reduce((cents, r) => {
       const b = r.bedrag!;
       return cents + Math.round((lineTotal(b.vergelijk ?? b.perEenheid, r.line.quantity) - lineTotal(b.perEenheid, r.line.quantity)) * 100);
     }, 0) / 100;
 
-  return { cart, rijen, geldig, geblokkeerd, subtotaal, besparing, laden: !cart.hydrated || (loading && cart.lines.length > 0) };
+  return { cart, rijen, geldig, geblokkeerd, subtotaal, bestelwaarde, besparing, laden: !cart.hydrated || (loading && cart.lines.length > 0) };
 }
 
 /**

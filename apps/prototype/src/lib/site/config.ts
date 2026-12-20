@@ -1,4 +1,5 @@
 import { routes } from "@/lib/routes";
+import { drempelInZin } from "./verzending";
 
 /**
  * Centrale bedrijfsgegevens — één plek voor adres, telefoon, openingsuren.
@@ -33,8 +34,14 @@ export const SITE = {
   ],
 } as const;
 
-/** Berichten in de zwarte servicebalk (roteren). Enkel feiten; acties komen hier met echte voorwaarden. */
-export const SERVICE_BAR = [
+type ServiceBericht = { text: string; strong: string; href: string; hoofdletters?: boolean };
+
+/**
+ * Berichten in de zwarte servicebalk (roteren). Enkel feiten; acties komen hier met echte voorwaarden.
+ * De drempel voor gratis verzending is die van de winkelmand (lib/site/verzending.ts).
+ */
+export const serviceBar = (gratisVerzendingVanaf: number): ServiceBericht[] => [
+  { text: "Gratis verzending in België", strong: `vanaf ${drempelInZin(gratisVerzendingVanaf)}`, href: routes.info("levering"), hoofdletters: true },
   { text: "Bezoek onze winkel in Ninove", strong: "ma–za 9–18u", href: routes.store() },
   { text: "Gordijnen op maat uit eigen atelier —", strong: "gratis opmeting aan huis", href: routes.measurement() },
   { text: "Vragen? Bel ons op", strong: SITE.phone.display, href: SITE.phone.href },

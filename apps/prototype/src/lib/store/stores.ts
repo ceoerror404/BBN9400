@@ -3,7 +3,7 @@
 import { useCallback } from "react";
 import type { CartLine, WishlistItem } from "@/lib/catalog/types";
 import { createLocalStore } from "./local-store";
-import { GEEN_KOSTEN, useShopifyCart, type MandKosten } from "./shopify-cart";
+import { GEEN_KOSTEN, LAND_VAN_DE_SITE, useShopifyCart, type MandKosten } from "./shopify-cart";
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
 
@@ -65,8 +65,23 @@ function useLocalCart() {
 
   const clear = useCallback(() => cartStore.set([]), []);
 
-  // `bezig`, `fout`, `kosten` en wachten op bevestiging bestaan enkel bij de Shopify-mand; lokaal kan een wijziging niet mislukken.
-  return { lines, hydrated, add, setQuantity, remove, clear, count: lines.length, bezig: false, fout: "", wisFout: GEEN_FOUT, bevestigd: METEEN_BEVESTIGD, kosten: LOKALE_KOSTEN };
+  // `bezig`, `fout`, `kosten`, `bestelkorting` en wachten op bevestiging bestaan enkel bij de Shopify-mand; lokaal kan een wijziging niet mislukken.
+  return {
+    lines,
+    hydrated,
+    add,
+    setQuantity,
+    remove,
+    clear,
+    count: lines.length,
+    bezig: false,
+    fout: "",
+    wisFout: GEEN_FOUT,
+    bevestigd: METEEN_BEVESTIGD,
+    kosten: LOKALE_KOSTEN,
+    bestelkorting: 0,
+    land: LAND_VAN_DE_SITE,
+  };
 }
 
 /** De winkelmand van de bezoeker. Dezelfde hook voor beide opzetten (zie SHOPIFY_CART). */

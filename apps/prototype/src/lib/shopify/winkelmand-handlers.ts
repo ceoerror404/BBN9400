@@ -28,6 +28,7 @@ const MAND = /* GraphQL */ `
     id
     updatedAt
     totalQuantity
+    buyerIdentity { countryCode }
     attributes { key value }
     discountCodes { applicable code }
     cost {

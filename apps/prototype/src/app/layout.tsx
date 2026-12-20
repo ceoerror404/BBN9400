@@ -7,6 +7,7 @@ import { CartUiProvider } from "@/components/commerce/cart-ui";
 import { CookieMelding } from "@/components/consent/cookie-melding";
 import { analyticsStand, SHOPIFY_VALUTA, shopifyI18n } from "@/lib/shopify/hydrogen";
 import { VloeiendeAnkers } from "@/components/ui/vloeiende-ankers";
+import { gratisVerzendingVanaf } from "@/lib/inhoud/verzending";
 import { SITE } from "@/lib/site/config";
 import { BEELD } from "@/data/beelden";
 import "./globals.css";
@@ -48,7 +49,7 @@ function metingen() {
   return { shopId, winkelDomein, versturen: stand === "test" || process.env.VERCEL_ENV === "production" };
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const meten = metingen();
   const { language, country } = shopifyI18n.defaultLocale;
   return (
@@ -67,7 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </Suspense>
         )}
         <VloeiendeAnkers />
-        <CartUiProvider>{children}</CartUiProvider>
+        <CartUiProvider gratisVerzendingVanaf={await gratisVerzendingVanaf()}>{children}</CartUiProvider>
       </body>
     </html>
   );
