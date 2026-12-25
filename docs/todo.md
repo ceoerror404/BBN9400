@@ -189,6 +189,31 @@ Terugdraaien: de drie variabelen weghalen en opnieuw deployen, zonder codewijzig
 
 Staat elders en hoort ook bij Vercel: `SITE_URL` en `SITE_INDEXEREN=1` (eerste punt van deze checklist), de Deploy Hook, `CRON_SECRET`, het domein en de uptime-monitor (`README.md` §4), en de limiet op formulieren in Vercel Firewall (B03).
 
+### Google Merchant Center (25/12/2026)
+
+Op 24/12/2026 zijn alle 4.099 actieve producten via de Shopify-app "Google & YouTube" naar Google gestuurd. Shopify toonde ze allemaal als niet goedgekeurd. Nagekeken op 25/12/2026 (alleen gelezen):
+
+- 3.374 producten wachtten op de eerste controle van Google ("Pending initial review"); dat is geen weigering.
+- 725 producten kregen "Invalid product price": het zijn exact de 725 etalageproducten op € 0 (ADO 442, Boråstapeter 143, Desso 78, Louis De Poortere 36, Balsan 26). Google aanvaardt geen product zonder prijs.
+- De app stuurt als productlink het adres van de Shopify-winkel (`brunic-store.myshopify.com/products/…`). Daar staat geen productpagina: de producten staan niet op het kanaal Online Store, en het live thema stuurt door naar `brunic.vercel.app`. Shopify zegt zelf dat de feeds van de app bij een headless winkel naar de Online Store blijven linken en verwijst naar een eigen feed of herschrijfregels (shopify.dev › Hydrogen › "Take your storefront live").
+- Kleiner: 28 producten met een egale foto als eerste beeld ("Image uses a single color", vooral effen behang), en 2 lampen van Narcis zonder collectie, die dus geen pagina op de site hebben.
+
+Gebouwd op 25/12/2026, lokaal getest en naar `master` gepusht:
+
+- `https://www.brunic.be/feeds/google.xml` (`src/app/feeds/google.xml/route.ts`, inhoud in `src/lib/site/google-feed.ts`): één item per variant die online te koop is, met de link naar de productpagina op de site (`?variant=…`). Geen etalage- of €0-producten, geen stalen, geen producten zonder foto. Getest op de momentopname van 25/12: 10.786 items uit 3.359 producten, 16 MB, alle prijzen gelijk aan Shopify.
+- `/products/<handle>` stuurt met een 308 door naar `/product/<handle>` (`next.config.ts`), zodat ook een Shopify-link op de site uitkomt.
+- Ook de Nederlandse Shopify-paden worden opgevangen (`next.config.ts`): `/nl/products/<handle>` → `/product/<handle>`, `/nl/cart` → `/winkelmand`, `/nl` → `/` en `/nl/…` → hetzelfde pad zonder `/nl`. Nagemeten op 25/12/2026 in een echte browser: de link in Merchant Center heeft de vorm `brunic-store.myshopify.com/nl/products/<handle>`; Shopify antwoordt daar zelf met een 404 en het thema stuurt door naar `brunic.vercel.app/nl/products/<handle>`, ook een 404. Zonder `/nl` stuurt Shopify naar de homepage. De regels voor `/nl` lossen meteen de 404 van het kassalogo op (SEO-01 in de audit van 24/12/2026); de hostnaam in het thema blijft apart te doen.
+
+Nog te doen:
+
+- [ ] Na de deploy `https://www.brunic.be/feeds/google.xml` openen (moet eindigen op `</rss>`).
+- [ ] Merchant Center › Bedrijfsgegevens: de website is `https://www.brunic.be`, geverifieerd en geclaimd (kan via Search Console).
+- [ ] Merchant Center › Gegevensbronnen › productbron toevoegen › bestand via URL: het adres hierboven, land België, taal Nederlands, dagelijks ophalen, 's ochtends na 7 uur (de site herbouwt elke nacht om 04.00 u. UTC).
+- [ ] Merchant Center › Verzending en retourneren: de tarieven van de kassa overnemen (Shopify › Markets › België), niet die van het "Algemeen profiel". Nakijken wat de app daar al heeft ingevuld.
+- [ ] Zodra de eigen feed is ingelezen: de producten van het Shopify-kanaal "Google & YouTube" halen, anders staan ze dubbel in Merchant Center, één keer met de foute link. De 725 producten op € 0 mogen er meteen af.
+- [ ] Te beslissen: prijs per variant in de server-HTML. Bij 178 producten (1.368 items, vooral vloerkleden) verschilt de prijs per maat. De link opent de juiste maat pas nadat het script in de browser liep; zonder script staat er de prijs van de standaardmaat en de JSON-LD geeft enkel de vork (`AggregateOffer`). Nagemeten op `vloerkleed-la-plata-via-901-lalee?variant=59354776633676`: € 99,00 zonder script, € 465,00 met. Keurt Google deze items af wegens een andere prijs, dan de variant aan de serverkant lezen of per variant een `Offer` met eigen `url` in de JSON-LD zetten.
+- [ ] De 28 producten met een egale eerste foto een andere eerste foto geven (rol- of sfeerfoto).
+
 ---
 
 ## 6. Nog handmatig of in een testomgeving te testen

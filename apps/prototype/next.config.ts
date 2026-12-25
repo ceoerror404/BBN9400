@@ -125,6 +125,18 @@ const nextConfig: NextConfig = {
       { source: "/info/over-dit-prototype", destination: "/info/over-ons", permanent: true },
       // Desso is een merk van Tarkett en heeft geen eigen merkpagina (src/data/merken.ts → MERK_ONDER).
       { source: "/merken/desso", destination: "/merken/tarkett", permanent: true },
+      // Shopify bouwt productlinks altijd als /products/<handle> (verkoopkanalen, het doorstuurthema op
+      // het myshopify-domein). De handle is hier de slug; ?variant=… gaat vanzelf mee.
+      { source: "/products/:handle", destination: "/product/:handle", permanent: true },
+      // In het Nederlands zet Shopify er /nl voor (de winkeltaal is Engels, Nederlands is de tweede taal).
+      // Het doorstuurthema geeft dat pad ongewijzigd door: zonder deze regels komt elke Nederlandse
+      // Shopify-link (Google Merchant Center, de kassa) op de 404 uit. Nagemeten op 25/12/2026.
+      { source: "/nl/products/:handle", destination: "/product/:handle", permanent: true },
+      { source: "/nl/cart", destination: "/winkelmand", permanent: true },
+      // De rest van /nl/… tijdelijk (307): de site heeft vandaag geen taalmappen, maar dat kan veranderen.
+      { source: "/nl", destination: "/", permanent: false },
+      { source: "/nl/", destination: "/", permanent: false },
+      { source: "/nl/:pad+", destination: "/:pad+", permanent: false },
       ...metSlash.map(([source, destination]) => ({ source, destination, permanent: true })),
       // Zoeken op de oude site: /?s=behang → /zoeken?q=behang
       { source: "/", has: [{ type: "query" as const, key: "s", value: "(?<zoek>.+)" }], destination: "/zoeken?q=:zoek", permanent: true },

@@ -27,7 +27,7 @@ export function metaDescription(text: string | undefined, max = 155): string | u
 }
 
 /** "Gordijnstof Movement": het type enkel ervoor als de titel het nog niet zegt (vaak is de titel enkel een modelnaam). */
-function productKern(p: Product): string {
+export function productKern(p: Product): string {
   const type = p.facets.type?.[0];
   return type && !normalize(p.title).includes(normalize(type)) ? `${type} ${p.title}` : p.title;
 }
