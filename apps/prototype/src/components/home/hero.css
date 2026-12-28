@@ -1,0 +1,285 @@
+/* Opening van de homepage. Kleuren: wijnrood uit het ontwerp van Brunic, enkel hier. */
+.hero {
+  --wijn: #5a0a17;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  overflow: hidden;
+  border-radius: var(--radius-tile);
+  background: #e9dfd3;
+}
+/* Foto en tekst liggen in hetzelfde vak. Dit bepaalt de hoogte; is de tekst langer, dan groeit het vak mee. */
+.hero::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / 4;
+  align-self: start; /* rekt niet mee met langere tekst: anders wordt het vak ook breder en valt het rechts weg */
+  width: 100%;
+  aspect-ratio: 1290 / 2050;
+}
+.hero-beeld {
+  display: contents;
+}
+.hero-beeld picture {
+  position: relative;
+  grid-area: 1 / 1 / 2 / 4;
+}
+.hero-beeld picture > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hero-beeld picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(24 13 9 / 0.56), rgb(24 13 9 / 0.56) 54%, rgb(24 13 9 / 0.2) 66%, rgb(24 13 9 / 0) 74%);
+}
+.hero-tekst {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1 / 2 / 4;
+  align-self: start;
+  max-width: calc(100vw - 32px); /* sterk vergrote tekst breekt af in plaats van achter de rand te verdwijnen */
+  padding: 26px 20px 24px;
+  color: #fff;
+}
+.hero-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #f6e6d8;
+}
+.hero-label::before {
+  content: "";
+  flex: none;
+  width: clamp(16px, 2.2vw, 38px);
+  height: 2px;
+  background: currentColor;
+}
+.hero-titel {
+  margin-top: 12px;
+  font-size: clamp(42px, 12.4vw, 64px);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  /* Zelfde lettertype als de rest van de site, maar scherp en licht gezet zoals in het ontwerp. */
+  font-weight: 340;
+  font-variation-settings:
+    "opsz" 144,
+    "SOFT" 0,
+    "WONK" 0;
+}
+.hero-titel em {
+  display: block;
+  font-family: var(--font-fraunces-cursief), var(--font-display);
+  font-style: italic;
+}
+.hero-uitleg {
+  margin-top: 14px;
+  max-width: 27em;
+  text-wrap: balance;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.hero-knoppen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-top: 18px;
+}
+.hero-knop {
+  padding-inline: 23px; /* met de rand van .btn erbij 24 */
+  background: #fffdfa;
+  color: var(--wijn);
+}
+.hero-knop:hover {
+  background: #f3e4d6;
+}
+.hero-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.hero-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Kaartjes bij de producten. Smal scherm: drie naast elkaar onder het beeld. */
+.hero-product {
+  color: var(--color-ink);
+}
+.hero-kaart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 6px;
+  font-size: min(0.9375rem, 4.8vw); /* drie naast elkaar, ook bij grote letters */
+  font-weight: 500;
+  white-space: nowrap;
+}
+.hero-kaart img {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.hero-kaart svg,
+.hero-punt,
+.hero-lang {
+  display: none;
+}
+.hero-product:hover .hero-kaart {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Smalste gsm's: de tekst loopt verder door over de foto, dus ook het donkere deel. */
+@media (max-width: 339px) {
+  .hero-beeld picture::after {
+    background: linear-gradient(to bottom, rgb(24 13 9 / 0.6), rgb(24 13 9 / 0.6) 66%, rgb(24 13 9 / 0.2) 76%, rgb(24 13 9 / 0) 84%);
+  }
+}
+
+@media (min-width: 640px) {
+  /* De grenzen in vw en % werken enkel bij grote letters: zo blijft de tekst op het donkere deel van de foto. */
+  .hero-label {
+    gap: 12px;
+    font-size: min(0.875rem, 2.6vw);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+}
+/* Vanaf hier staat de tekst links op de foto; de foto is daar donkerder. */
+@media (min-width: 640px) {
+  .hero::before {
+    aspect-ratio: 3600 / 2250;
+  }
+  .hero-beeld picture::after {
+    background: linear-gradient(to right, rgb(24 13 9 / 0.64), rgb(24 13 9 / 0.58) 42%, rgb(24 13 9 / 0.26) 55%, rgb(24 13 9 / 0) 66%);
+  }
+  .hero-tekst {
+    align-self: center;
+    padding: 32px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .hero-uitleg {
+    max-width: min(27em, 66%);
+  }
+  .hero-kaart {
+    font-size: min(0.9375rem, 2.4vw);
+  }
+  .hero-lang {
+    display: inline;
+  }
+  .hero-kort {
+    display: none;
+  }
+}
+@media (min-width: 1024px) {
+  .hero::before {
+    aspect-ratio: 4000 / 1860;
+  }
+  .hero-beeld picture::after {
+    background: linear-gradient(to right, rgb(24 13 9 / 0.62), rgb(24 13 9 / 0.52) 24%, rgb(24 13 9 / 0.26) 36%, rgb(24 13 9 / 0.06) 46%, rgb(24 13 9 / 0) 52%);
+  }
+  .hero-tekst {
+    width: 37.5%;
+    padding: 24px 0 24px clamp(28px, 3.6vw, 64px);
+  }
+  .hero-label {
+    font-size: min(0.975rem, 19px);
+    letter-spacing: clamp(0.04em, 0.22vw, 0.12em);
+  }
+  .hero-titel {
+    margin-top: clamp(10px, 1.4vw, 24px);
+    font-size: clamp(46px, 5.7vw, 92px);
+  }
+  .hero-uitleg {
+    margin-top: clamp(10px, 1.3vw, 22px);
+    font-size: clamp(1.03125rem, 1.35vw, 1.25rem);
+    line-height: 1.45;
+  }
+  .hero-knoppen {
+    margin-top: clamp(14px, 1.7vw, 28px);
+    gap: 4px clamp(14px, 1.6vw, 24px);
+  }
+  .hero-product {
+    position: absolute;
+    z-index: 2;
+    min-width: 49px;
+    min-height: 49px;
+  }
+  .hero-product[data-soort="stof"] {
+    top: 26%;
+    left: 66%;
+  }
+  .hero-product[data-soort="tapijt"] {
+    top: 84%;
+    left: 73%;
+  }
+  .hero-product[data-soort="behang"] {
+    top: 8%;
+    left: 38%;
+  }
+  .hero-kaart {
+    min-height: 49px;
+    margin: 6px 0 0 34px;
+    padding: 5px 14px 5px 5px;
+    font-size: min(var(--klein), 1.8vw); /* 14 px op het scherm */
+    border-radius: 10px;
+    background: #fffdfa;
+    box-shadow: 0 4px 18px rgb(40 15 8 / 0.2);
+  }
+  .hero-kaart img {
+    width: 38px;
+    height: 38px;
+  }
+  .hero-kaart svg,
+  .hero-lang {
+    display: block;
+  }
+  .hero-kort {
+    display: none;
+  }
+  .hero-punt {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    display: block;
+    width: 16px;
+    height: 16px;
+    border: 3px solid #fffdfa;
+    border-radius: 50%;
+    background: var(--wijn);
+    box-shadow: 0 0 0 1.5px var(--wijn);
+  }
+  /* Het lijntje van het punt naar het kaartje. */
+  .hero-punt::after {
+    content: "";
+    position: absolute;
+    top: 11px;
+    left: 11px;
+    width: 26px;
+    height: 1.5px;
+    background: #fffdfa;
+    transform: rotate(38deg);
+    transform-origin: 0 0;
+  }
+}
+/* Kleine laptop: de tekst neemt hier meer van de foto in, dus loopt het donkere deel iets verder door. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .hero-beeld picture::after {
+    background: linear-gradient(to right, rgb(24 13 9 / 0.62), rgb(24 13 9 / 0.58) 35%, rgb(24 13 9 / 0.24) 47%, rgb(24 13 9 / 0) 58%);
+  }
+}

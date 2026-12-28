@@ -1,3 +1,4 @@
+import { SITE } from "@/lib/site/config";
 import { storefront } from "./storefront";
 
 /**
@@ -42,4 +43,4 @@ export async function nietTeKoop(variantIds: string[]): Promise<string[]> {
 }
 
 export const nietTeKoopMelding = (titels: string[]) =>
-  `Niet online te koop of intussen niet meer beschikbaar: ${titels.join(", ")}. Verwijder het uit uw winkelmand of vraag er een offerte voor aan.`;
+  `Niet meer online te koop: ${titels.join(", ")}. Verwijder dit uit uw winkelmand om af te rekenen, of bel ons: ${SITE.phone.display}.`;

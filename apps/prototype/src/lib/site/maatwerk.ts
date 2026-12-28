@@ -28,6 +28,3 @@ export function maatwerkVoor(rootId: CategoryId | undefined): Maatwerk {
 
 /** Maakwerk en plaatsing (atelier, vakmannen): stoffen, tapijt op maat, vasttapijt. Niet bij behang. */
 export const isOpMaat = (m: Maatwerk) => m !== "winkel" && m !== "behang";
-
-/** Gratis opmeting aan huis: stoffen, vasttapijt en behang. */
-export const metOpmeting = (m: Maatwerk) => m === "stoffen" || m === "vloer" || m === "behang";

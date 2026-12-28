@@ -1,6 +1,6 @@
 {
   "name": "@brunic/prototype",
-  "version": "1.0.0",
+  "version": "10.0.0",
   "private": true,
   "description": "Brunic webshop — Next.js-front op de Shopify-catalogus (Storefront API), met offerte-, opmeting- en contactformulieren naar Shopify",
   "scripts": {
@@ -13,7 +13,10 @@
     "lint": "eslint .",
     "test:filters": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-filters/test-filters.mjs",
     "test:zoeken": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-zoeken.mjs",
-    "test:analytics": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-analytics.mjs"
+    "test:rol": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-rol.mjs",
+    "test:analytics": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-analytics.mjs",
+    "test:formulieren": "node --no-warnings --experimental-transform-types scripts/test-formulieren.mjs",
+    "test:winkelmand": "node --no-warnings --import ./scripts/test-filters/register.mjs scripts/test-winkelmand.mjs"
   },
   "dependencies": {
     "@shopify/hydrogen": "2026.10.3",

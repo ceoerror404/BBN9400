@@ -1,7 +1,8 @@
 import { createCartCookie, createShopifyRouteHandler, parseCartRequest, type CartData, type ShopifyRouteHandlerContext, type ShopifyRouteHandlerResult, type StorefrontClient } from "@shopify/hydrogen";
-import { GELDIG_VARIANT_ID, MAX_AANTAL, MAX_REGELS, nietTeKoop, nietTeKoopMelding } from "./etalage";
+import { GELDIG_VARIANT_ID, MAX_AANTAL, MAX_REGELS, nietTeKoop } from "./etalage";
 import { CONTEXT_VARIABELEN as CONTEXT, IN_CONTEXT, shopifyI18n } from "./hydrogen";
 import { meld } from "@/lib/melding";
+import { SITE } from "@/lib/site/config";
 
 /**
  * /api/cart — de Shopify-winkelmand (Storefront Cart API), geregistreerd bij handleShopifyRoutes
@@ -129,8 +130,8 @@ export const winkelmandHandlers = {
     if (action.intent !== "add" && action.intent !== "update" && action.intent !== "remove") return fout("invalid_cart_request", "Deze wijziging loopt via de kassa.");
 
     if (action.intent !== "remove") {
-      if (action.lines.length > MAX_REGELS) return fout("te_veel_regels", `Uw winkelmand kan maximaal ${MAX_REGELS} regels bevatten.`);
-      if (action.lines.some((l) => l.quantity < 1 || l.quantity > MAX_AANTAL)) return fout("te_veel", `U kunt maximaal ${MAX_AANTAL} stuks per product online bestellen.`);
+      if (action.lines.length > MAX_REGELS) return fout("te_veel_regels", `Er passen hoogstens ${MAX_REGELS} verschillende producten in uw winkelmand. Reken in twee keer af, of bel ons: ${SITE.phone.display}.`);
+      if (action.lines.some((l) => l.quantity < 1 || l.quantity > MAX_AANTAL)) return fout("te_veel", `Online bestelt u hoogstens ${MAX_AANTAL} per product. Hebt u meer nodig? Bel ons op ${SITE.phone.display}.`);
       if (action.lines.some((l) => l.attributes?.length || l.sellingPlanId)) return ONGELDIG();
 
       // Elke variant die in de mand komt (nieuw of gewisseld) moet online te koop zijn.
@@ -139,11 +140,11 @@ export const winkelmandHandlers = {
       if (ids.length > 0) {
         try {
           const geweigerd = await nietTeKoop(ids);
-          if (geweigerd.length > 0) return fout("niet_te_koop", nietTeKoopMelding(geweigerd), 409);
+          if (geweigerd.length > 0) return fout("niet_te_koop", `Dit product is niet online te koop. Vraag ons wat er wel kan: ${SITE.phone.display}.`, 409);
         } catch (e) {
           // Zonder controle geen toevoeging: liever even geen mand dan een etalageproduct in de kassa.
           meld("winkelmand", "Controle op etalageproducten mislukt — toevoegen aan de winkelmand geweigerd", { fout: (e as Error).message });
-          return fout("controle_mislukt", "De winkelmand is even niet bereikbaar. Probeer het zo meteen opnieuw of bel ons.", 502);
+          return fout("controle_mislukt", `De winkelmand is even niet bereikbaar. Probeer het zo meteen opnieuw, of bel ons: ${SITE.phone.display}.`, 502);
         }
       }
     }

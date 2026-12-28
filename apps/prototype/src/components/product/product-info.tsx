@@ -1,53 +1,62 @@
 import Link from "next/link";
+import { viaOfferte } from "@/lib/catalog/product";
 import type { Product } from "@/lib/catalog/types";
 import { routes } from "@/lib/routes";
 import { SITE } from "@/lib/site/config";
-import { isOpMaat, type Maatwerk } from "@/lib/site/maatwerk";
+import { BETALEN } from "@/lib/site/teksten";
 import { Accordion } from "@/components/ui/accordion";
 import { Collapsible } from "@/components/ui/collapsible";
 import { Icon } from "@/components/ui/icon";
+import { DitMoetUWeten } from "./dit-moet-u-weten";
 
-/** Infosecties onder de galerij (referentie: "Ce qui le rend unique", Descriptif, Caractéristiques & dimensions, accordeons). */
-export function ProductInfo({ product, category, maatwerk }: { product: Product; category?: { name: string; href: string }; maatwerk: Maatwerk }) {
+/** Infosecties onder de galerij: de feiten om te kiezen, beschrijving, alle kenmerken, en betalen als accordeon. Levering en afhalen staan bij de koopknop. */
+export function ProductInfo({ product, category }: { product: Product; category?: { name: string; href: string } }) {
   const specs = product.specs;
   const optionSpecs = product.options.map((o) => ({ label: o.name, value: o.values.map((v) => v.value).join(", ") }));
+  const type = product.facets.type?.[0] ?? "";
+  const bel = (
+    <a href={SITE.phone.href} className="whitespace-nowrap underline underline-offset-2">
+      {SITE.phone.display}
+    </a>
+  );
+  const kleurZin = /^(Behang|Gordijnstof|Vinylvloer|Vasttapijt|Tapijttegel)$/.test(type) ? (
+    <>
+      Op uw scherm kan de kleur er anders uitzien. De stalen liggen{" "}
+      <Link href={routes.store()} className="underline underline-offset-2">
+        in de winkel
+      </Link>
+      . Komt u voor één bepaald staal, bel dan eerst: {bel}.
+    </>
+  ) : /^(Fotobehang( op maat)?|Wanddecoratie|Passement)$/.test(type) ? (
+    <>Op uw scherm kan de kleur er anders uitzien. Vraag ons of er een staal van is: {bel}.</>
+  ) : type === "Vloerkleed" ? (
+    "Op uw scherm kan de kleur er anders uitzien."
+  ) : null;
 
   return (
     <div className="space-y-2">
-      {product.highlights.length > 0 && (
-      <section aria-labelledby="bijzonder" className="rounded-[var(--radius-pill)] border border-line-strong/40 p-6 lg:p-8">
-        <h2 id="bijzonder" className="text-lg font-semibold">
-          Wat dit product bijzonder maakt
-        </h2>
-        <ul className="mt-3 list-disc space-y-1 pl-6 text-[15px]">
-          {product.highlights.map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-        </ul>
-      </section>
-      )}
+      <DitMoetUWeten product={product} />
 
-      <section id="beschrijving" aria-labelledby="beschrijving-titel" className="px-2 pt-6">
-        <h2 id="beschrijving-titel" className="text-2xl font-medium">
-          Beschrijving
-        </h2>
-        <Collapsible collapsedHeight={200}>
-          <p className="mt-5 text-base font-semibold">
-            {[product.facets.type?.[0], product.title].filter(Boolean).join(" ")}
-            {product.brand && ` van ${product.brand}`}
-            {product.line && ` — collectie ${product.line}`}
-          </p>
-          {product.description.split("\n\n").filter(Boolean).map((p, i) => (
-            <p key={i} className="mt-4 text-base leading-relaxed text-ink-80">
-              {p}
-            </p>
-          ))}
-          <p className="mt-5 text-[14px] text-ink-60">Foto&apos;s kunnen licht afwijken van het werkelijke product.</p>
-        </Collapsible>
+      <section id="beschrijving" aria-labelledby={product.description ? "beschrijving-titel" : undefined} className="pt-6">
+        {product.description && (
+          <>
+            <h2 id="beschrijving-titel" className="titel-sectie">
+              Beschrijving
+            </h2>
+            <Collapsible collapsedHeight={200}>
+              {product.description.split("\n\n").filter(Boolean).map((p, i) => (
+                <p key={i} className="mt-4 text-base leading-relaxed text-ink-80">
+                  {p}
+                </p>
+              ))}
+            </Collapsible>
+          </>
+        )}
+        {kleurZin && <p className={`text-[max(15px,var(--klein))] text-ink-80 ${product.description ? "mt-5" : ""}`}>{kleurZin}</p>}
       </section>
 
-      <section id="kenmerken" aria-labelledby="kenmerken-titel" className="border-t border-line px-2 pt-8">
-        <h2 id="kenmerken-titel" className="text-2xl font-medium">
+      <section id="kenmerken" aria-labelledby="kenmerken-titel" className="border-t border-line pt-8">
+        <h2 id="kenmerken-titel" className="titel-sectie">
           Kenmerken & afmetingen
         </h2>
         <Collapsible collapsedHeight={230}>
@@ -56,9 +65,9 @@ export function ProductInfo({ product, category, maatwerk }: { product: Product;
             <Icon name="tag" size={26} className="shrink-0" />
             <div>
               <h3 className="text-base font-semibold">Kenmerken</h3>
-              <dl className="mt-3 space-y-2 text-[15px]">
-                {[...specs, ...optionSpecs].map((s) => (
-                  <div key={s.label} className="flex flex-wrap gap-x-2">
+              <dl className="mt-3 space-y-2 text-[max(15px,var(--klein))]">
+                {[...specs, ...optionSpecs].map((s, i) => (
+                  <div key={`${s.label}-${i}`} className="flex flex-wrap gap-x-2">
                     <dt className="font-medium">{s.label}:</dt>
                     <dd className="text-ink-80">{s.value}</dd>
                   </div>
@@ -66,93 +75,42 @@ export function ProductInfo({ product, category, maatwerk }: { product: Product;
               </dl>
             </div>
           </div>
-          <div className="flex gap-4">
-            <Icon name="ruler" size={26} className="shrink-0" />
-            <div>
-              <h3 className="text-base font-semibold">Afmetingen</h3>
-              {product.dimensions.length ? (
-                <dl className="mt-3 space-y-2 text-[15px]">
-                  {product.dimensions.map((s) => (
-                    <div key={s.label} className="flex flex-wrap gap-x-2">
+          {product.dimensions.length > 0 && (
+            <div className="flex gap-4">
+              <Icon name="ruler" size={26} className="shrink-0" />
+              <div>
+                <h3 className="text-base font-semibold">Afmetingen</h3>
+                <dl className="mt-3 space-y-2 text-[max(15px,var(--klein))]">
+                  {product.dimensions.map((s, i) => (
+                    <div key={`${s.label}-${i}`} className="flex flex-wrap gap-x-2">
                       <dt className="font-medium">{s.label}:</dt>
                       <dd className="text-ink-80">{s.value}</dd>
                     </div>
                   ))}
                 </dl>
-              ) : (
-                <p className="mt-3 text-[15px] text-ink-60">
-                  {product.pricing !== "on-request"
-                    ? "Zie de gekozen uitvoering."
-                    : isOpMaat(maatwerk)
-                      ? "Op maat: wij bepalen de afmetingen samen met u, bij een opmeting aan huis of in de winkel."
-                      : maatwerk === "behang"
-                        ? "De afmetingen en de hoeveelheid die u nodig hebt, bekijken we graag samen met u: in onze winkel of bij een gratis opmeting aan huis."
-                        : "De afmetingen en de hoeveelheid die u nodig hebt, bekijken we graag samen met u in onze winkel."}
-                </p>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         </Collapsible>
       </section>
 
-      <div className="space-y-2 pt-8">
-        {product.pricing === "on-request" && (
-          <Accordion title="Hoe verloopt een offerte?">
+      {product.pricing === "fixed" && !viaOfferte(product) && (
+        <div className="pt-8">
+          <Accordion title="Betalen">
             <p>
-              {isOpMaat(maatwerk) ? (
-                <>
-                  U vraagt vrijblijvend een offerte aan via de knop bovenaan of in onze winkel in {SITE.address.city}. Wij bekijken samen uw wensen en maten —
-                  waar nodig met een gratis opmeting aan huis — en bezorgen u een duidelijke offerte: de prijs, de mogelijkheden voor plaatsing en waar nodig de termijn.{" "}
-                  <Link href={routes.service("opmeting-aan-huis")} className="underline underline-offset-2">
-                    Meer over de opmeting aan huis
-                  </Link>
-                </>
-              ) : (
-                <>
-                  U vraagt vrijblijvend een offerte aan via de knop bovenaan of in onze winkel in {SITE.address.city}, waar u ook de stalenboeken kunt bekijken.
-                  Wij bezorgen u een duidelijke prijs voor de hoeveelheid die u nodig hebt.
-                  {maatwerk === "behang" && " Wilt u dat we uw wanden opmeten? Dat doen we gratis bij u thuis."}
-                </>
-              )}
+              {BETALEN}{" "}
+              <Link href={routes.info("betaalmethoden")} className="underline underline-offset-2">
+                Betaalmethoden
+              </Link>
             </p>
           </Accordion>
-        )}
-        <Accordion title={isOpMaat(maatwerk) ? "Levering, plaatsing & afhalen" : "Levering & afhalen"}>
-          <p>
-            U haalt uw bestelling af in onze winkel ({SITE.address.street}, {SITE.address.city}) of wij leveren ze bij u thuis
-            {isOpMaat(maatwerk) ? "; de plaatsing gebeurt door vakmannen." : "."}{" "}
-            {/* Levertermijn van Brunic zelf (13/11/2026), enkel bij wat online te bestellen is. Nooit die van de leverancier. */}
-            {/* Dezelfde voorwaarde als op /info/levering en in de FAQ: de belofte nooit zonder het voorbehoud (audit 18/11/2026). */}
-            {product.pricing === "fixed" &&
-              "Online bestellingen leveren wij binnen de week; u krijgt meteen een bevestiging van wanneer we kunnen leveren. Moet het product nog bij de leverancier besteld worden, dan kan het langer duren; ook dat laten we u dan meteen weten. "}
-            <Link href={routes.info("levering")} className="underline underline-offset-2">
-              Alles over levering & afhalen
-            </Link>
-          </p>
-        </Accordion>
-        <Accordion title="Betalen">
-          <p>
-            In de winkel betaalt u ter plaatse; bij een online bestelling ziet u de beschikbare betaalmethoden bij het afrekenen.{" "}
-            <Link href={routes.info("betaalmethoden")} className="underline underline-offset-2">
-              Betaalmethoden
-            </Link>
-          </p>
-        </Accordion>
-        <Accordion title="Retourneren">
-          <p>
-            Voor online aankopen geldt een herroepingsrecht van 14 dagen. Op maat gemaakte producten en op maat gesneden stoffen, behang of vasttapijt vallen daar
-            wettelijk niet onder.{" "}
-            <Link href={routes.info("retourneren")} className="underline underline-offset-2">
-              Retourneren
-            </Link>
-          </p>
-        </Accordion>
-      </div>
+        </div>
+      )}
 
       {category && (
-        <p className="px-1 pt-4 text-[14px]">
-          <Link href={category.href} className="underline underline-offset-2">
+        <p className="pt-4 text-klein">
+          <Link href={category.href} className="inline-flex min-h-11 items-center underline underline-offset-2">
             Bekijk onze catalogus: {category.name}
           </Link>
         </p>

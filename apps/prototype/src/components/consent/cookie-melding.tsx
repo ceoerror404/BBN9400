@@ -1,62 +1,92 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent } from "react";
 import { Drawer } from "@/components/ui/drawer";
 import { ALLES_AAN, ALLES_UIT, CATEGORIEEN, type Keuze } from "@/lib/consent/regels";
 import { bewaarKeuze, openVoorkeuren, sluitVoorkeuren, useToestemming } from "@/lib/consent/toestemming";
 import { routes } from "@/lib/routes";
-import { SITE } from "@/lib/site/config";
+import { naarCssPx } from "@/lib/site/zoom";
 
 const ACTIEF = CATEGORIEEN.filter((c) => c.actief);
 
 /**
  * Cookiemelding + voorkeurenpaneel. De melding verschijnt zodra Shopify's privacy-API geladen is
  * en er geen geldige keuze is; ze ligt over de pagina (geen verspringende inhoud) en blokkeert
- * niets: wie ze laat staan, wordt niet gemeten. Aanvaarden en weigeren staan naast elkaar en
- * zien er hetzelfde uit; scrollen, sluiten of doorklikken telt niet als toestemming.
+ * niets: wie ze laat staan, wordt niet gemeten. Weigeren en accepteren staan naast elkaar en
+ * zien er hetzelfde uit; scrollen, sluiten of doorklikken telt niet als toestemming. Waar
+ * een vaste balk staat (--balk in globals.css), sluit ze erop aan, zodat die bruikbaar blijft. Haar eigen
+ * hoogte staat in `--melding-h`: de toetsenbordfocus blijft er zo boven. In een heel laag venster (400% ingezoomd)
+ * zou ze alles bedekken: daar staat ze gewoon bovenaan de pagina en scrolt ze mee.
+ *
+ * Na een keuze gaat de focus terug naar waar de klant was, anders naar de inhoud van de pagina.
  */
 export function CookieMelding() {
   const { geladen, keuze, paneel, bezig, fout } = useToestemming();
   const titel = useId();
+  const melding = useRef<HTMLElement>(null);
+  const voorkeurenKnop = useRef<HTMLButtonElement>(null);
+  const vandaan = useRef<HTMLElement | null>(null);
+  const vorigPaneel = useRef(paneel);
+
+  useEffect(() => {
+    const vorig = vorigPaneel.current;
+    vorigPaneel.current = paneel;
+    if (vorig === paneel || vorig === "dicht" || (document.activeElement && document.activeElement !== document.body)) return;
+    const naar = paneel === "melding" ? voorkeurenKnop.current : paneel === "dicht" ? (vandaan.current?.isConnected ? vandaan.current : document.getElementById("inhoud")) : null;
+    naar?.focus({ preventScroll: true });
+  }, [paneel]);
+
+  useEffect(() => {
+    const el = melding.current;
+    if (paneel !== "melding" || !el) return;
+    const stijl = document.documentElement.style;
+    const meet = new ResizeObserver(() => stijl.setProperty("--melding-h", getComputedStyle(el).position === "static" ? "0px" : `${Math.ceil(naarCssPx(el.getBoundingClientRect().height))}px`));
+    meet.observe(el);
+    return () => {
+      meet.disconnect();
+      stijl.removeProperty("--melding-h");
+    };
+  }, [paneel]);
+
+  const onFocus = (e: ReactFocusEvent<HTMLElement>) => {
+    const van = e.relatedTarget;
+    if (van instanceof HTMLElement && !e.currentTarget.contains(van)) vandaan.current = van;
+  };
 
   return (
     <>
       {paneel === "melding" && (
         <section
+          ref={melding}
+          onFocus={onFocus}
           aria-labelledby={titel}
-          className="fixed inset-x-0 bottom-0 z-[75] border-t border-line-strong/40 bg-white shadow-[0_-12px_40px_-16px_rgb(19_12_12/0.28)] print:hidden"
+          className="fixed inset-x-0 bottom-[var(--balk)] z-[75] transition-[bottom] duration-200 motion-reduce:transition-none border-t border-line-strong bg-white p-4 shadow-[0_-12px_40px_-16px_rgb(19_12_12/0.28)] print:hidden sm:inset-x-auto sm:bottom-[calc(var(--balk)+16px)] sm:left-4 min-[90rem]:bottom-4 sm:w-[min(440px,calc(100vw-32px))] sm:rounded-[var(--radius-field)] sm:border sm:p-5 [@media(max-height:340px)]:static"
         >
-          <div className="shell flex flex-col gap-4 py-5 lg:flex-row lg:items-center lg:gap-8">
-            <div className="min-w-0 text-[14px] leading-relaxed text-ink-80">
-              <h2 id={titel} className="text-base font-semibold text-ink">
-                Mogen wij cookies gebruiken?
-              </h2>
-              <p className="mt-1">
-                {SITE.legalName} wil met cookies meten hoe deze webshop gebruikt wordt. Dat doen wij enkel met uw toestemming. Weigert u, dan werkt de webshop
-                gewoon verder. U kunt uw keuze altijd wijzigen via ‘Cookievoorkeuren’ onderaan elke pagina.{" "}
-                <Link href={routes.info("cookies")} className="font-medium text-ink underline underline-offset-2">
-                  Lees ons cookiebeleid
-                </Link>
-                .
-              </p>
-              {fout && (
-                <p role="alert" className="mt-2 text-brand-dark">
-                  {fout}
-                </p>
-              )}
-            </div>
-            <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-              <button type="button" disabled={bezig} onClick={() => void bewaarKeuze(ALLES_AAN)} className="btn btn-primary btn-sm">
-                Alles accepteren
-              </button>
-              <button type="button" disabled={bezig} onClick={() => void bewaarKeuze(ALLES_UIT)} className="btn btn-primary btn-sm">
-                Niet-noodzakelijke weigeren
-              </button>
-              <button type="button" disabled={bezig} onClick={openVoorkeuren} className="btn btn-outline btn-sm">
-                Voorkeuren instellen
-              </button>
-            </div>
+          <h2 id={titel} className="sr-only">
+            Cookies
+          </h2>
+          <p className="text-klein leading-snug">
+            Mogen wij met cookies meten hoe bezoekers onze site gebruiken?{" "}
+            <Link href={routes.info("cookies")} className="underline underline-offset-2">
+              Meer over cookies
+            </Link>
+          </p>
+          {fout && (
+            <p role="alert" className="mt-2 text-klein text-brand-dark">
+              {fout}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" aria-disabled={bezig || undefined} onClick={() => void bewaarKeuze(ALLES_UIT)} className="btn btn-outline flex-1 px-4">
+              Weigeren
+            </button>
+            <button type="button" aria-disabled={bezig || undefined} onClick={() => void bewaarKeuze(ALLES_AAN)} className="btn btn-outline flex-1 px-4">
+              Accepteren
+            </button>
+            <button type="button" ref={voorkeurenKnop} aria-disabled={bezig || undefined} onClick={() => !bezig && openVoorkeuren()} className="min-h-11 px-2 text-klein underline underline-offset-2">
+              Voorkeuren
+            </button>
           </div>
         </section>
       )}
@@ -74,18 +104,17 @@ function Voorkeuren({ geladen, start, bezig, fout }: { geladen: boolean; start: 
 
   if (!geladen) {
     return (
-      <div className="space-y-3 p-5 text-[14px] leading-relaxed text-ink-80">
-        <p>Uw voorkeuren kunnen nu niet worden geladen. Mogelijk blokkeert uw browser of een extensie het script daarvoor.</p>
-        <p>Zolang dat zo is, plaatsen wij geen statistische cookies en meten wij uw bezoek niet. De webshop werkt gewoon verder.</p>
+      <div className="space-y-3 p-5 text-klein leading-relaxed text-ink-80">
+        <p>Uw cookievoorkeuren laden nu niet. Misschien houdt uw browser of een extensie ze tegen. Vernieuw de pagina of probeer het later opnieuw. Bestellen kan intussen wel.</p>
       </div>
     );
   }
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="flex-1 space-y-5 p-5 text-[14px] leading-relaxed text-ink-80">
+      <div className="flex-1 space-y-5 p-5 text-klein leading-relaxed text-ink-80">
         <p>
-          Kies waarvoor wij cookies mogen gebruiken. U kunt uw keuze op elk moment aanpassen of intrekken; zij geldt 6 maanden, daarna vragen wij het opnieuw.{" "}
+          Kies waarvoor wij cookies mogen gebruiken. U kunt uw keuze altijd aanpassen of intrekken. Na 6 maanden vragen wij het opnieuw.{" "}
           <Link href={routes.info("cookies")} onClick={sluitVoorkeuren} className="font-medium text-ink underline underline-offset-2">
             Cookiebeleid
           </Link>
@@ -94,7 +123,7 @@ function Voorkeuren({ geladen, start, bezig, fout }: { geladen: boolean; start: 
         <div className="rounded-[var(--radius-field)] border border-line p-4">
           <div className="flex items-center justify-between gap-4">
             <p className="font-medium text-ink">Noodzakelijk</p>
-            <p className="text-[13px] text-ink-60">Altijd actief</p>
+            <p className="text-klein text-ink-60">Altijd actief</p>
           </div>
           <p className="mt-1">Nodig om de webshop te laten werken: uw winkelmand, uw verlanglijst, de beveiligde kassa en het onthouden van deze keuze.</p>
         </div>
@@ -111,14 +140,14 @@ function Voorkeuren({ geladen, start, bezig, fout }: { geladen: boolean; start: 
       </div>
 
       <div className="sticky bottom-0 grid gap-2 border-t border-line bg-white p-5">
-        <button type="button" disabled={bezig} onClick={() => void bewaarKeuze(keuze)} className="btn btn-primary w-full">
+        <button type="button" aria-disabled={bezig || undefined} onClick={() => void bewaarKeuze(keuze)} className="btn btn-primary w-full">
           {bezig ? "Even geduld…" : "Mijn keuze bewaren"}
         </button>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={bezig} onClick={() => void bewaarKeuze(ALLES_AAN)} className="btn btn-outline btn-sm w-full">
+          <button type="button" aria-disabled={bezig || undefined} onClick={() => void bewaarKeuze(ALLES_AAN)} className="btn btn-outline btn-sm w-full">
             Alles accepteren
           </button>
-          <button type="button" disabled={bezig} onClick={() => void bewaarKeuze(ALLES_UIT)} className="btn btn-outline btn-sm w-full">
+          <button type="button" aria-disabled={bezig || undefined} onClick={() => void bewaarKeuze(ALLES_UIT)} className="btn btn-outline btn-sm w-full">
             Alles weigeren
           </button>
         </div>

@@ -11,16 +11,24 @@ export type Lead = {
   /** E.164, of null als het formaat niet herkend werd (een aanvraag sneuvelt daar nooit op). */
   telefoon: string | null;
   postcode: string;
-  /** Dienst of onderwerp uit de keuzelijst. */
-  onderwerp: string;
+  /** Waarvoor de klant ons vraagt: "Gordijnen", "Vasttapijt" … */
+  waarvoor: string[];
+  /** Hoe de klant wil beginnen: "Gratis opmeting", "Offerte met eigen maten" … Leeg bij het winkelformulier. */
+  start: string;
+  /** Opgegeven maten, leesbaar: "Raam: 300 cm breed, 260 cm hoog". */
+  maten: string[];
   bericht: string;
-  /** Producten waarover de aanvraag gaat (titel · merk · uitvoering · art.nr. · URL). */
-  producten: string[];
+  /** Producten waarover de aanvraag gaat: de tekst (titel · merk · uitvoering · art.nr.) en de pagina. */
+  /** `kort` = naam ingekort, met art.nr.: zo past ook een volle verlanglijst in de klantnotitie. */
+  producten: { tekst: string; kort?: string; url?: string }[];
+  aantalFotos: number;
   marketing: boolean;
   /** Pagina waarop het formulier werd verstuurd. */
   bron: string;
   /** ISO-8601, het moment van versturen/toestemming. */
   tijdstip: string;
+  /** Vast per geopend formulier: herkent een tweede poging van dezelfde aanvraag. */
+  kenmerk: string;
 };
 
 export type FormState = {
@@ -28,4 +36,6 @@ export type FormState = {
   message?: string;
   /** Veldnaam → foutmelding, voor inline weergave. */
   velden?: Record<string, string>;
+  /** Bewaard, maar niet alle foto's kwamen aan: zoveel verstuurde de klant er, en zoveel zijn er toegekomen. */
+  fotos?: { verstuurd: number; aangekomen: number };
 };

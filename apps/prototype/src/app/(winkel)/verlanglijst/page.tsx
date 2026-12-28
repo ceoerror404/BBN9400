@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { WishlistView } from "@/components/commerce/wishlist-view";
+import { VerlanglijstLaden, WishlistView } from "@/components/commerce/wishlist-view";
 
-export const metadata: Metadata = { title: "Mijn verlanglijst", robots: { index: false, follow: true } };
+/** Ook een doorgestuurde lijst (?lijst=…) is deze pagina: nooit in Google. */
+export const metadata: Metadata = { title: "Uw verlanglijst", robots: { index: false, follow: true } };
 
 export default function WishlistPage() {
   return (
     <div className="shell-inset">
-      <Breadcrumbs items={[{ label: "Mijn verlanglijst" }]} />
-      <h1 className="py-3 font-display text-[34px] leading-tight lg:text-[44px]">Mijn verlanglijst</h1>
-      <div className="mt-4">
+      <Breadcrumbs items={[{ label: "Uw verlanglijst" }]} />
+      <Suspense fallback={<VerlanglijstLaden />}>
         <WishlistView />
-      </div>
+      </Suspense>
     </div>
   );
 }

@@ -17,6 +17,8 @@
  * filters met `logica: "en"` (Eigenschappen) eisen elke gekozen waarde.
  */
 import { MERK_ONDER } from "@/data/merken";
+import { isStaal } from "./product";
+import { maatTekst } from "./rol";
 import type { Product, Variant } from "./types";
 
 /** Een vaste klasse van een getal (prijs, maat…): `value` staat in de URL. */
@@ -26,6 +28,10 @@ export type FacetDef = {
   /** Stabiele sleutel = de URL-parameter. Nooit hernoemen. */
   key: string;
   label: string;
+  /** Korte naam voor de snelknop op gsm, als het label te lang is. */
+  kort?: string;
+  /** In de lade als knoppen naast elkaar in plaats van een lijst met vinkjes: één tik volstaat. */
+  knoppen?: boolean;
   /** swatch = met kleurbolletje · list = vinkjes · bucket = vaste klassen (`buckets`) in vaste volgorde. */
   kind: "swatch" | "list" | "bucket";
   buckets?: Bucket[];
@@ -35,8 +41,6 @@ export type FacetDef = {
   sortering?: "alfabet" | "aantal" | "getal";
   /** "en": elke gekozen waarde moet kloppen (eigenschappen). Standaard "of": één gekozen waarde volstaat. */
   logica?: "of" | "en";
-  /** Eén waarde tegelijk: een nieuwe keuze vervangt de vorige (de prijs bij zoeken, Shopify kent één prijsbereik). */
-  enkel?: boolean;
 };
 
 export const PRICE_BUCKETS: Bucket[] = [
@@ -44,7 +48,7 @@ export const PRICE_BUCKETS: Bucket[] = [
   { value: "25-50", label: "€ 25 – € 50", min: 25, max: 50 },
   { value: "50-100", label: "€ 50 – € 100", min: 50, max: 100 },
   { value: "100-250", label: "€ 100 – € 250", min: 100, max: 250 },
-  { value: "250-plus", label: "Meer dan € 250", min: 250, max: Infinity },
+  { value: "250-plus", label: "Vanaf € 250", min: 250, max: Infinity },
   { value: "op-aanvraag", label: "Prijs op aanvraag", min: NaN, max: NaN },
 ];
 
@@ -55,6 +59,12 @@ export const MAAT_BUCKETS: Bucket[] = [
   { value: "170-240", label: "170 – 240 cm breed", min: 170, max: 240 },
   { value: "240-plus", label: "Vanaf 240 cm breed", min: 240, max: Infinity },
 ];
+
+/**
+ * De gangbare maten van een vloerkleed, in één klik te kiezen. Enkel exacte maten: een kleed van
+ * 200 × 280 cm hoort niet bij "200 × 290 cm", dat vindt de klant via de filter op breedte.
+ */
+export const GANGBARE_MATEN = ["80 × 150 cm", "120 × 170 cm", "160 × 230 cm", "200 × 290 cm", "240 × 340 cm", "Rond", "Loper"];
 
 export const POOLHOOGTE_BUCKETS: Bucket[] = [
   { value: "tot-10", label: "Tot 10 mm", min: 0, max: 10 },
@@ -119,7 +129,7 @@ export function kleurStaal(kleuren: string[]): string | undefined {
  */
 export const FACETS: FacetDef[] = [
   { key: "categorie", label: "Categorie", kind: "list" },
-  { key: "type", label: "Type", kind: "list" },
+  { key: "type", label: "Soort", kind: "list" },
   { key: "kleur", label: "Kleur", kind: "swatch", volgorde: Object.keys(SWATCH_COLORS) },
   { key: "motief", label: "Motief", kind: "list", sortering: "aantal" },
   { key: "stijl", label: "Stijl", kind: "list", sortering: "aantal" },
@@ -129,12 +139,14 @@ export const FACETS: FacetDef[] = [
   {
     key: "lichtdoorlatendheid",
     label: "Lichtdoorlatendheid",
+    kort: "Licht",
     kind: "list",
-    volgorde: ["Transparant", "Semi-transparant", "Gesloten", "Lichtdempend (dim-out)", "Verduisterend (black-out)"],
+    volgorde: ["Transparant", "Lichtdoorlatend", "Gesloten", "Lichtdempend (dim-out)", "Verduisterend (black-out)"],
   },
-  { key: "maat", label: "Maat", kind: "bucket", buckets: MAAT_BUCKETS },
+  { key: "afmeting", label: "Maat", kind: "list", volgorde: GANGBARE_MATEN, knoppen: true },
+  { key: "maat", label: "Breedte", kind: "bucket", buckets: MAAT_BUCKETS },
   { key: "vorm", label: "Vorm", kind: "list", volgorde: ["Rechthoekig", "Vierkant", "Rond", "Organisch", "Loper"] },
-  { key: "look", label: "Look", kind: "list", volgorde: ["Planken", "Tegels", "Steen / beton", "Effen / gespikkeld", "Structuur / dessin"] },
+  { key: "look", label: "Uiterlijk", kind: "list", volgorde: ["Planken", "Tegels", "Steen / beton", "Effen / gespikkeld", "Structuur / dessin"] },
   { key: "rolbreedte", label: "Rolbreedte", kind: "list", sortering: "getal" },
   { key: "stofbreedte", label: "Stofbreedte", kind: "bucket", buckets: STOFBREEDTE_BUCKETS },
   { key: "slijtlaag", label: "Slijtlaag", kind: "list", sortering: "getal" },
@@ -178,8 +190,9 @@ const MERK_ALIAS: Record<string, string> = Object.fromEntries(Object.entries(MER
 /**
  * Filters die per variant gelden: een product verschijnt als één variant aan al deze filters samen
  * voldoet. "Grijs + 170–240 cm + € 100–250" vindt dus geen tapijt dat enkel in een andere maat grijs is.
+ * Ook de rolbreedte: wie op 4 m filtert, komt via de kaart op de variant van 4 m.
  */
-export const VARIANT_FACETS = ["kleur", "maat", "vorm", "prijs"] as const;
+export const VARIANT_FACETS = ["kleur", "afmeting", "maat", "vorm", "rolbreedte", "prijs"] as const;
 export type VariantFacetKey = (typeof VARIANT_FACETS)[number];
 /** Waarde-ID's van een variant per variantfilter. */
 export type VariantWaarden = Partial<Record<VariantFacetKey, string[]>>;
@@ -188,11 +201,40 @@ const isVariantFacet = (key: string): key is VariantFacetKey => (VARIANT_FACETS 
 
 const prijsKlasse = (v: Variant) => (v.price ? (bucketVoor(PRICE_BUCKETS, v.price.amount.amount) ?? "250-plus") : undefined);
 
-/** Alle filterwaarden van een product. Een product zit in elke prijsklasse waarin een van zijn varianten valt. */
-export function derivedFacetValues(p: Product): Record<string, string[]> {
-  const klassen = p.pricing === "fixed" ? [...new Set(p.variants.map(prijsKlasse).filter((k): k is string => Boolean(k)))] : [];
-  return { ...p.facets, prijs: klassen.length ? klassen : ["op-aanvraag"] };
+/** Een staal telt niet mee voor de prijs: "tot € 25" gaat over het kleed, niet over zijn staal. */
+const teltVoorPrijs = (p: Product, v: Variant) => p.pricing === "fixed" && (!isStaal(v) || p.variants.every(isStaal));
+
+/** De gangbare maat van een variant, als ze er een heeft. */
+function gangbareMaat(v: Variant): string | undefined {
+  if (isStaal(v)) return undefined;
+  const maat = Object.entries(v.options).find(([naam]) => /^(maat|afmeting|formaat)/i.test(naam))?.[1];
+  if (!maat) return undefined;
+  if (v.vorm && GANGBARE_MATEN.includes(v.vorm)) return v.vorm;
+  return GANGBARE_MATEN.find((g) => waardeId(g) === waardeId(maat));
 }
+
+const uniek = (w: (string | undefined)[]) => [...new Set(w.filter((x): x is string => Boolean(x)))];
+
+/**
+ * Alle filterwaarden van een product. Een product zit in elke prijsklasse waarin een van zijn varianten
+ * valt. De rolbreedte komt ook uit de rolmaat zelf: bij behang en bij vasttapijt zonder keuze in breedte
+ * staat ze niet bij de opties.
+ */
+export function derivedFacetValues(p: Product): Record<string, string[]> {
+  const klassen = uniek(p.variants.filter((v) => teltVoorPrijs(p, v)).map(prijsKlasse));
+  const rol = p.rol?.soort === "vloer" ? p.rol.breedtes : p.rol?.breedteCm ? [p.rol.breedteCm] : [];
+  const rolbreedte = uniek([...(p.facets.rolbreedte ?? []), ...rol.map(rolLabel), ...p.variants.map((v) => (v.rolCm ? rolLabel(v.rolCm) : undefined))]);
+  const afmeting = uniek(p.variants.map(gangbareMaat));
+  return {
+    ...p.facets,
+    ...(rolbreedte.length ? { rolbreedte } : {}),
+    ...(afmeting.length ? { afmeting } : {}),
+    prijs: klassen.length ? klassen : ["op-aanvraag"],
+  };
+}
+
+/** Dezelfde schrijfwijze als in de productgegevens (facet-normalisatie.ts), zodat er één waarde per breedte is. */
+const rolLabel = (cm: number) => `${Math.round(cm)} cm`;
 
 /**
  * Filterwaarden per variant, in de volgorde van `p.variants`. Een waarde die enkel op het product staat
@@ -201,11 +243,13 @@ export function derivedFacetValues(p: Product): Record<string, string[]> {
  */
 export function variantWaarden(p: Product): VariantWaarden[] {
   const uit: Required<VariantWaarden>[] = p.variants.map((v) => {
-    const klasse = p.pricing === "fixed" ? prijsKlasse(v) : undefined;
+    const klasse = teltVoorPrijs(p, v) ? prijsKlasse(v) : undefined;
     return {
       kleur: idsVan(v.kleurfamilies),
+      afmeting: idsVan(uniek([gangbareMaat(v)])),
       maat: v.maatKlasse ? [v.maatKlasse] : [],
       vorm: v.vorm ? [waardeId(v.vorm)] : [],
+      rolbreedte: v.rolCm ? [waardeId(rolLabel(v.rolCm))] : [],
       prijs: klasse ? [klasse] : [],
     };
   });
@@ -232,6 +276,10 @@ export function actieveVariantFilters(selection: Selection, behalve?: string): A
 
 /** Wat de lijstfuncties van een item nodig hebben. */
 export type Filterable = {
+  id?: string;
+  brand?: string;
+  /** De foto op de kaart is te klein om vooraan in de lijst te staan (of er is er geen). */
+  kleineFoto?: boolean;
   title: string;
   facets: Record<string, string[]>;
   badges: string[];
@@ -318,6 +366,64 @@ function waardenVoorTelling(p: Filterable, key: string, selection: Selection): s
 
 const priceOf = (p: Filterable) => (p.pricing === "fixed" && p.price ? p.price.amount.amount : null);
 
+/** Zoveel producten met een prijs staan er telkens voor één op aanvraag. */
+const GEPRIJSD_PER_AANVRAAG = 7;
+
+const groepeer = <T,>(items: T[], sleutel: (p: T) => string) => {
+  const uit = new Map<string, T[]>();
+  for (const p of items) {
+    const k = sleutel(p);
+    const g = uit.get(k);
+    if (g) g.push(p);
+    else uit.set(k, [p]);
+  }
+  return uit;
+};
+
+/**
+ * Meng een reeks: de soorten naar hun aandeel in de hele lijst, en binnen een soort de merken om beurten.
+ * `aandeel` = aantal producten per soort in de hele lijst, zodat een soort met weinig producten in deze
+ * reeks toch vroeg aan de beurt komt.
+ */
+function meng<T extends Filterable>(items: T[], aandeel: Map<string, number>): T[] {
+  const metPlaats: { p: T; plaats: number; soort: string }[] = [];
+  for (const [soort, vanSoort] of groepeer(items, soortVan)) {
+    const merken = [...groepeer(vanSoort, (p) => p.brand ?? "").entries()]
+      .map(([merk, lijst]) => ({ merk, lijst: lijst.sort((a, b) => b.popularity - a.popularity || (a.id ?? "").localeCompare(b.id ?? "")) }))
+      .sort((a, b) => b.lijst.length - a.lijst.length || a.merk.localeCompare(b.merk, "nl"));
+    const totaal = aandeel.get(soort) ?? vanSoort.length;
+    let n = 0;
+    for (let ronde = 0; n < vanSoort.length; ronde++) {
+      for (const { lijst } of merken) if (ronde < lijst.length) metPlaats.push({ p: lijst[ronde], soort, plaats: (n++ + 0.5) / totaal });
+    }
+  }
+  return metPlaats.sort((a, b) => a.plaats - b.plaats || a.soort.localeCompare(b.soort, "nl")).map((x) => x.p);
+}
+
+const soortVan = (p: Filterable) => p.facets.type?.[0] ?? "";
+
+/**
+ * De volgorde "Aanbevolen": wie bovenaan kijkt, ziet meteen wat er allemaal is. Producten met een prijs
+ * eerst, op elke achtste plaats één op aanvraag; een te kleine foto komt achteraan. De volgorde hangt enkel
+ * van de producten zelf af: elke aanvraag en elke pagina geeft dezelfde.
+ */
+function aanbevolen<T extends Filterable>(items: T[]): T[] {
+  const aandeel = new Map([...groepeer(items, soortVan)].map(([soort, l]) => [soort, l.length]));
+  const goed = items.filter((p) => !p.kleineFoto);
+  const geprijsd = meng(goed.filter((p) => priceOf(p) !== null), aandeel);
+  const opAanvraag = meng(goed.filter((p) => priceOf(p) === null), aandeel);
+  const uit: T[] = [];
+  let a = 0;
+  let b = 0;
+  while (a < geprijsd.length || b < opAanvraag.length) {
+    uit.push(...geprijsd.slice(a, a + GEPRIJSD_PER_AANVRAAG));
+    a += GEPRIJSD_PER_AANVRAAG;
+    if (b < opAanvraag.length) uit.push(opAanvraag[b++]);
+  }
+  const klein = items.filter((p) => p.kleineFoto);
+  return [...uit, ...meng(klein.filter((p) => priceOf(p) !== null), aandeel), ...meng(klein.filter((p) => priceOf(p) === null), aandeel)];
+}
+
 export function sortItems<T extends Filterable>(items: T[], sort: string): T[] {
   const list = [...items];
   // Producten zonder prijs (op aanvraag) altijd achteraan bij prijssortering.
@@ -330,6 +436,9 @@ export function sortItems<T extends Filterable>(items: T[], sort: string): T[] {
     return (pa - pb) * dir;
   };
   switch (sort) {
+    // Zoeken: de volgorde van Shopify Search blijft zoals ze is.
+    case "relevantie":
+      return list;
     case "nieuwste":
       return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     case "prijs-op":
@@ -339,7 +448,7 @@ export function sortItems<T extends Filterable>(items: T[], sort: string): T[] {
     case "naam":
       return list.sort((a, b) => a.title.localeCompare(b.title, "nl"));
     default:
-      return list.sort((a, b) => b.popularity - a.popularity);
+      return aanbevolen(list);
   }
 }
 
@@ -352,7 +461,7 @@ export type FacetGroup = { def: FacetDef; options: FacetOption[] };
 
 const getal = (s: string) => Number(s.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".") ?? NaN);
 
-function sorteerOpties(def: FacetDef, options: FacetOption[], universum: Map<string, { n: number }>): FacetOption[] {
+function sorteerOpties(def: FacetDef, options: FacetOption[], universum: Map<string, { label: string; n: number }>): FacetOption[] {
   const alfabet = (a: FacetOption, b: FacetOption) => a.label.localeCompare(b.label, "nl");
   if (def.buckets) {
     const order = def.buckets.map((b) => b.value);
@@ -366,7 +475,11 @@ function sorteerOpties(def: FacetDef, options: FacetOption[], universum: Map<str
     return options.sort((a, b) => plaats(a) - plaats(b) || alfabet(a, b));
   }
   if (def.sortering === "aantal") return options.sort((a, b) => (universum.get(b.value)?.n ?? 0) - (universum.get(a.value)?.n ?? 0) || alfabet(a, b));
-  if (def.sortering === "getal") return options.sort((a, b) => getal(a.label) - getal(b.label) || alfabet(a, b));
+  if (def.sortering === "getal") {
+    // Op de waarde uit de gegevens: het label kan een andere eenheid hebben ("53 cm" naast "4 m").
+    const n = (o: FacetOption) => getal(universum.get(o.value)?.label ?? o.label);
+    return options.sort((a, b) => n(a) - n(b) || alfabet(a, b));
+  }
   return options.sort(alfabet);
 }
 
@@ -424,6 +537,11 @@ export type FacetLabelMap = Record<string, Record<string, string>>;
 
 /** Label van een waarde-ID: opgegeven label, klasse (prijs, maat…), de schrijfwijze uit de data, anders het ID. */
 export function labelFor(key: string, value: string, labels: FacetLabelMap = {}, uitData?: string): string {
+  // "400 cm" leest de klant als "4 m", zoals op de kaart en de productpagina.
+  if (key === "rolbreedte") {
+    const cm = getal(uitData ?? value);
+    if (cm > 0) return maatTekst(cm);
+  }
   return labels[key]?.[value] ?? FACET_BY_KEY.get(key)?.buckets?.find((b) => b.value === value)?.label ?? uitData ?? value;
 }
 
@@ -434,7 +552,8 @@ const LIST_PARAMS = new Set(["sorteer", "pagina", "tot", "aanbieding", ...VERVAL
 /** Een paginanummer uit de URL; alles wat geen geheel getal vanaf 1 is, geeft `anders`. */
 const paginaUit = (raw: string | null, anders: number) => Math.max(anders, Number.parseInt(raw ?? "", 10) || anders);
 
-export function parseListState(params: URLSearchParams): ListState {
+/** `sorts`: de sorteringen van de lijst, de standaard eerst. */
+export function parseListState(params: URLSearchParams, sorts: readonly SortOption[] = SORTS): ListState {
   const selection: Selection = {};
   for (const def of FACETS) {
     const raw = params.get(def.key);
@@ -445,7 +564,7 @@ export function parseListState(params: URLSearchParams): ListState {
     }
   }
   const sortRaw = params.get("sorteer");
-  const sort = (SORTS.find((s) => s.value === sortRaw)?.value ?? "aanbevolen") as SortKey;
+  const sort = sorts.find((s) => s.value === sortRaw)?.value ?? sorts[0].value;
   const page = paginaUit(params.get("pagina"), 1);
   // "Meer tonen" kan enkel verder gaan dan de eerste pagina, nooit terug.
   const lastPage = paginaUit(params.get("tot"), page);

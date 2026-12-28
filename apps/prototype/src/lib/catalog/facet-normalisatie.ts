@@ -183,7 +183,7 @@ export function facettenUitSpecs(specs: Spec[]): Record<string, string[]> {
   for (const t of licht.flatMap((x) => x.split("/").map((d) => d.trim()))) {
     if (BLACK.test(t)) voeg("lichtdoorlatendheid", "Verduisterend (black-out)", "Gesloten");
     else if (DIM.test(t)) voeg("lichtdoorlatendheid", "Lichtdempend (dim-out)", "Gesloten");
-    else if (/semi|inbetween/i.test(t)) voeg("lichtdoorlatendheid", "Semi-transparant");
+    else if (/semi|inbetween/i.test(t)) voeg("lichtdoorlatendheid", "Lichtdoorlatend");
     else if (/^transparant/i.test(t)) voeg("lichtdoorlatendheid", "Transparant");
     else if (/gesloten|opaak/i.test(t)) voeg("lichtdoorlatendheid", "Gesloten");
   }

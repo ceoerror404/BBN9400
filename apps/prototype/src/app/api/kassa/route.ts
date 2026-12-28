@@ -1,3 +1,4 @@
+import { SITE } from "@/lib/site/config";
 import { NextResponse } from "next/server";
 import { storefront } from "@/lib/shopify/storefront";
 import { GELDIG_VARIANT_ID, MAX_AANTAL, MAX_REGELS, nietTeKoop, nietTeKoopMelding, variantGid } from "@/lib/shopify/etalage";
@@ -36,7 +37,9 @@ const CART_STATUS = /* GraphQL */ `
   }
 `;
 
-const KASSA_FOUT = "De kassa is even niet bereikbaar. Probeer het zo meteen opnieuw of bel ons.";
+const TE_VEEL = `Er passen hoogstens 100 verschillende producten in uw winkelmand. Reken in twee keer af, of bel ons: ${SITE.phone.display}.`;
+const HOEVEELHEID = "De hoeveelheid van een product klopt niet. Kies een heel getal van 1 tot 500 en probeer het opnieuw.";
+const KASSA_FOUT = `De kassa is even niet bereikbaar. Probeer het zo meteen opnieuw, of bel ons: ${SITE.phone.display}.`;
 
 /**
  * Met de Shopify-winkelmand (lib/store/shopify-cart.ts) bestaat de cart al: ze staat in de
@@ -49,10 +52,10 @@ async function kassaVanShopifyCart(req: Request) {
     const { requestContext, storefrontClient } = shopifyContext(req);
     const cart = await mandVoorKassa(req, storefrontClient);
     const regels = cart?.regels ?? [];
-    if (!cart || regels.length === 0) return NextResponse.json({ error: "Uw winkelmand is leeg." }, { status: 400 });
-    if (regels.length > MAX_REGELS) return NextResponse.json({ error: `Uw winkelmand telt meer dan ${MAX_REGELS} regels. Reken in twee keer af of bel ons.` }, { status: 400 });
+    if (!cart || regels.length === 0) return NextResponse.json({ error: "Uw winkelmand is leeg of verlopen. Vernieuw de pagina." }, { status: 400 });
+    if (regels.length > MAX_REGELS) return NextResponse.json({ error: TE_VEEL }, { status: 400 });
     if (regels.some((l) => l.quantity < 1 || l.quantity > MAX_AANTAL)) {
-      return NextResponse.json({ error: `Eén of meer regels in uw winkelmand hebben een ongeldige hoeveelheid. Pas de hoeveelheid aan (max. ${MAX_AANTAL}) en probeer opnieuw.` }, { status: 400 });
+      return NextResponse.json({ error: HOEVEELHEID }, { status: 400 });
     }
     const geweigerd = await nietTeKoop(regels.map((l) => l.variantId));
     if (geweigerd.length > 0) return NextResponse.json({ error: nietTeKoopMelding(geweigerd) }, { status: 409 });
@@ -72,8 +75,8 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => null)) as { lines?: unknown } | null;
   const ruw = Array.isArray(body?.lines) ? (body.lines as Partial<Regel>[]) : [];
-  if (ruw.length === 0) return NextResponse.json({ error: "Uw winkelmand is leeg." }, { status: 400 });
-  if (ruw.length > 100) return NextResponse.json({ error: "Uw winkelmand telt meer dan 100 regels. Reken in twee keer af of bel ons." }, { status: 400 });
+  if (ruw.length === 0) return NextResponse.json({ error: "Uw winkelmand is leeg of verlopen. Vernieuw de pagina." }, { status: 400 });
+  if (ruw.length > 100) return NextResponse.json({ error: TE_VEEL }, { status: 400 });
 
   // Een ongeldige regel nooit stil laten vallen: dan zou de klant minder afrekenen dan hij denkt.
   const ongeldig = ruw.filter(
@@ -81,7 +84,7 @@ export async function POST(req: Request) {
   );
   if (ongeldig.length > 0) {
     return NextResponse.json(
-      { error: "Eén of meer regels in uw winkelmand hebben een ongeldige hoeveelheid. Pas de hoeveelheid aan (hele aantallen, max. 500) en probeer opnieuw." },
+      { error: HOEVEELHEID },
       { status: 400 },
     );
   }

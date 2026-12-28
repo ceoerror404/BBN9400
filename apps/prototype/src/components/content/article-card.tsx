@@ -9,23 +9,21 @@ export function formatDate(iso: string) {
   return dateFmt.format(new Date(iso));
 }
 
-export function ArticleCard({ article, tone = 0, large = false }: { article: Article; tone?: number; large?: boolean }) {
+/**
+ * Foto en de vraag die het artikel beantwoordt. `kop` volgt de koppen van de pagina. Met `rij` staat de
+ * foto op gsm klein naast de titel (homepage); vanaf md is de kaart overal dezelfde, en een tegel zoals de andere.
+ */
+export function ArticleCard({ article, tone = 0, kop: Kop = "h3", rij = false }: { article: Article; tone?: number; kop?: "h2" | "h3"; rij?: boolean }) {
   return (
-    <Link href={routes.article(article.slug)} className="group flex h-full flex-col">
+    <Link href={routes.article(article.slug)} className={`group ${rij ? "grid grid-cols-[110px_1fr] items-center gap-3.5 md:block" : "block"}`}>
       <ImageSlot
         src={article.image.src}
         alt=""
         tone={tone}
-        sizes={large ? "100vw" : "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
-        className={`w-full rounded-[var(--radius-tile)] ${large ? "aspect-[16/10]" : "aspect-[4/3]"}`}
-        imgClassName="transition-transform duration-500 group-hover:scale-[1.03]"
+        sizes={rij ? "(min-width: 768px) 33vw, 110px" : "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
+        className={`aspect-[3/2] w-full rounded-[var(--radius-field)] ${rij ? "max-md:aspect-square" : ""}`}
       />
-      <span className="mt-4 flex items-center gap-2 text-[13px] text-ink-60">
-        <span className="rounded-full bg-sand px-2.5 py-0.5 font-medium text-ink">{article.topic}</span>
-        {formatDate(article.date)} · {article.readingMinutes} min lezen
-      </span>
-      <span className={`mt-2 font-display leading-tight group-hover:underline ${large ? "text-[30px] lg:text-[36px]" : "text-[22px]"}`}>{article.title}</span>
-      <span className="mt-2 text-[15px] text-ink-80">{article.excerpt}</span>
+      <Kop className={`tegel-titel group-hover:underline group-hover:underline-offset-2 ${rij ? "max-md:mt-0" : ""}`}>{article.title}</Kop>
     </Link>
   );
 }

@@ -20,9 +20,11 @@ const { buildListing } = L_;
 const F = await imp("lib/catalog/filters.ts");
 const N = await imp("lib/catalog/facet-normalisatie.ts");
 const { filterProfiel, FILTERPROFIEL_GEMENGD } = await imp("data/filterprofielen.ts");
-const { imagesForVariant, standaardVariant, fotoTrede, toonHeleFoto } = await imp("lib/catalog/product.ts");
+const { imagesForVariant, standaardVariant, fotoTrede, toonHeleFoto, isPurchasable, viaOfferte } = await imp("lib/catalog/product.ts");
 const { compactSrc } = await imp("lib/catalog/cdn.ts");
+const { kleurNaam } = await imp("components/product/keuze.ts");
 const { productJsonLd } = await imp("lib/site/seo.ts");
+const { feedItems } = await imp("lib/site/google-feed.ts");
 
 let ok = 0;
 const fouten = [];
@@ -70,11 +72,11 @@ check("rolbreedte: één notatie in cm", () => {
 const spec = (o) => Object.entries(o).map(([label, value]) => ({ label, value }));
 check("specs: lichtdoorlatendheid", () => {
   assert.deepEqual(new Set(N.facettenUitSpecs(spec({ Transparantie: "Gesloten, Black-out" })).lichtdoorlatendheid), new Set(["Gesloten", "Verduisterend (black-out)"]));
-  assert.deepEqual(N.facettenUitSpecs(spec({ Transparantie: "Semi-transparant" })).lichtdoorlatendheid, ["Semi-transparant"]);
+  assert.deepEqual(N.facettenUitSpecs(spec({ Transparantie: "Semi-transparant" })).lichtdoorlatendheid, ["Lichtdoorlatend"]);
   assert.deepEqual(N.facettenUitSpecs(spec({ Transparantie: "Transparant" })).lichtdoorlatendheid, ["Transparant"]);
   // Artelux/Loft79 schrijven het als "Dichtheid", met een spatie in "Dim out".
   assert.deepEqual(new Set(N.facettenUitSpecs(spec({ Dichtheid: "Gesloten, Dim out" })).lichtdoorlatendheid), new Set(["Gesloten", "Lichtdempend (dim-out)"]));
-  assert.deepEqual(new Set(N.facettenUitSpecs(spec({ Dichtheid: "Inbetween/Transparant" })).lichtdoorlatendheid), new Set(["Semi-transparant", "Transparant"]));
+  assert.deepEqual(new Set(N.facettenUitSpecs(spec({ Dichtheid: "Inbetween/Transparant" })).lichtdoorlatendheid), new Set(["Lichtdoorlatend", "Transparant"]));
   assert.deepEqual(N.facettenUitSpecs(spec({ Eigenschappen: "Kamerhoog, Black out" })).lichtdoorlatendheid, ["Verduisterend (black-out)", "Gesloten"]);
 });
 check("specs: vloerverwarming ja/nee", () => {
@@ -507,6 +509,17 @@ for (const [rootId, naam] of Object.entries(ROOTS)) {
       }
     }
   });
+  check("toonvariant: een staal heet zoals op de productpagina, ook in een gefilterde lijst (A11Y-11)", () => {
+    let eigenNaam = 0;
+    for (const { k, keuze } of alleKaarten) {
+      const p = perId.get(k.id);
+      for (const s of k.swatches) {
+        assert.equal(s.naam ?? `Kleur: ${s.value}`, kleurNaam(p, s.value).voluit, `${k.slug} ${s.value}`);
+        if (s.naam && Object.keys(keuze ?? {}).length) eigenNaam++;
+      }
+    }
+    assert.ok(eigenNaam > 100, `${eigenNaam} stalen met een eigen naam in een gefilterde lijst`);
+  });
   check("toonvariant: het staal van de kaartkleur opent op dezelfde variant als de kaart", () => {
     for (const { k } of alleKaarten) {
       const p = perId.get(k.id);
@@ -605,12 +618,64 @@ check("vloerkleden tonen de hele foto, andere producten niet", () => {
   assert.ok(!toonHeleFoto("Behang") && !toonHeleFoto("Gordijnstof") && !toonHeleFoto(undefined));
 });
 
+/** De variant waarop de kaart opent: de goedkoopste met een goed beeld, anders de standaardvariant. */
+const kaartVariant = (p, k) => (k.variantId ? p.variants.find((v) => v.id === k.variantId) : standaardVariant(p));
+const isFotobehang = (p) => /^Fotobehang/.test(p.facets.type?.[0] ?? "");
 check("kaart en productpagina openen op hetzelfde beeld", () => {
   for (const p of products) {
-    const eerste = imagesForVariant(p, standaardVariant(p))[0];
-    assert.equal(toListingItem(p).image?.src, eerste ? compactSrc(eerste.src) : undefined, p.slug);
+    const k = toListingItem(p);
+    const eerste = imagesForVariant(p, kaartVariant(p, k))[0];
+    // Fotobehang toont op de kaart de kamer; het motief staat dan als hoverbeeld klaar.
+    const kaart = isFotobehang(p) && p.images.find((i) => compactSrc(i.src) === k.image?.src)?.soort === "sfeer" ? k.hoverImage : k.image;
+    assert.equal(kaart?.src, eerste ? compactSrc(eerste.src) : undefined, p.slug);
   }
 });
+check("de prijs op de kaart is die van de variant waarop ze opent", () => {
+  for (const p of products) {
+    const k = toListingItem(p);
+    const v = kaartVariant(p, k);
+    assert.equal(k.price?.amount.amount, v.price?.amount.amount, p.slug);
+    if (k.prijsMaat) assert.ok(Object.values(v.options).includes(k.prijsMaat), `${p.slug}: ${k.prijsMaat}`);
+  }
+});
+check("fotobehang: de kamerfoto vooraan als ze er is en groot genoeg is", () => {
+  const lijst = products.filter(isFotobehang);
+  assert.ok(lijst.length > 0);
+  for (const p of lijst) {
+    if ((p.options.find((o) => o.name === "Kleur")?.values.length ?? 0) > 1) continue;
+    const kamer = p.images.find((i) => i.soort === "sfeer");
+    if (!kamer || (kamer.px ?? 600) < 600) continue;
+    assert.equal(p.images.find((i) => compactSrc(i.src) === toListingItem(p).image?.src)?.soort, "sfeer", p.slug);
+  }
+});
+for (const c of tree.roots) {
+  const desc = new Set(descendantIds(tree, c.id));
+  const alle = products.filter((p) => p.categoryIds.some((x) => desc.has(x)));
+  if (!alle.length) continue;
+  const profiel = filterProfiel(c.id);
+  const lijst = (sp, bron = alle) => buildListing(bron.map((p) => toListingItem(p)), sp, {}, undefined, profiel).items;
+  const perId = new Map(alle.map((p) => [p.id, p]));
+  check(`${c.name}: aanbevolen toont vooraan wat er is`, () => {
+    const eerste = lijst({}).slice(0, 24).map((k) => ({ k, p: perId.get(k.id) }));
+    const merken = new Set(alle.map((p) => p.brand));
+    assert.ok(new Set(eerste.map((x) => x.p.brand)).size >= Math.min(4, merken.size), [...new Set(eerste.map((x) => x.p.brand))].join(", "));
+    const soorten = new Map();
+    for (const p of alle) soorten.set(p.facets.type?.[0], (soorten.get(p.facets.type?.[0]) ?? 0) + 1);
+    for (const [soort, n] of soorten) if (n >= alle.length / 10) assert.ok(eerste.some((x) => x.p.facets.type?.[0] === soort), `${soort} ontbreekt`);
+    assert.ok(eerste.filter((x) => x.p.pricing !== "fixed").length <= 3, "te veel op aanvraag");
+    for (const { k, p } of eerste) {
+      const foto = p.images.find((i) => compactSrc(i.src) === k.image?.src);
+      assert.ok(foto && (foto.px ?? 600) >= 600, `${p.slug}: foto ${foto?.px}`);
+    }
+  });
+  check(`${c.name}: aanbevolen is stabiel, zonder dubbels of gaten over de pagina's`, () => {
+    const alles = lijst({ tot: "999" }).map((k) => k.id);
+    assert.equal(new Set(alles).size, alle.length);
+    assert.equal(alles.length, alle.length);
+    assert.deepEqual(lijst({ tot: "999" }, [...alle].reverse()).map((k) => k.id), alles, "andere volgorde bij dezelfde producten");
+    assert.deepEqual(lijst({ pagina: "2" }).map((k) => k.id), alles.slice(48, 96));
+  });
+}
 check("een sfeer- of rolfoto komt enkel eerst als er niets anders is", () => {
   for (const p of products) {
     const eerste = imagesForVariant(p, standaardVariant(p))[0];
@@ -631,7 +696,7 @@ check("hover: enkel een foto in de kleur van de kaart", () => {
     const hover = p.images.find((i) => compactSrc(i.src) === k.hoverImage.src);
     const ko = p.options.find((o) => /kleur|color|colour/i.test(o.name));
     if (!ko || ko.values.length <= 1) continue;
-    const kleur = standaardVariant(p).options[ko.name];
+    const kleur = kaartVariant(p, k).options[ko.name];
     assert.equal(hover?.optionValue, kleur, `${p.slug}: kaart ${kleur}, hover ${hover?.optionValue ?? "zonder kleur"}`);
     assert.notEqual(k.hoverImage.src, k.image?.src, `${p.slug}: hover = kaartbeeld`);
   }
@@ -639,7 +704,8 @@ check("hover: enkel een foto in de kleur van de kaart", () => {
 check("de kaart kiest een kleur met een hoverbeeld als dat kan, zonder een slechter eerste beeld", () => {
   for (const p of products) {
     const k = toListingItem(p);
-    if (k.hoverImage) continue;
+    // Een goedkopere kleur zonder hoverbeeld wint: de kaart toont de laagste prijs.
+    if (k.hoverImage || k.variantId) continue;
     const ko = p.options.find((o) => /kleur|color|colour/i.test(o.name));
     if (!ko || ko.values.length < 2) continue;
     const trede = fotoTrede(imagesForVariant(p, standaardVariant(p))[0] ?? { soort: "rol" });
@@ -667,6 +733,23 @@ check("Breedte is geen kleur: geen kleurbeelden, wel een rolbreedte", () => {
     assert.ok(p.facets.rolbreedte?.length > 0, `${p.slug}: geen rolbreedte`);
   }
 });
+check("rolbreedte: zonder filter kiest de klant de breedte zelf, met filter opent de kaart op die breedte", () => {
+  const vloeren = products.filter((p) => p.rol?.soort === "vloer" && p.rol.optie && p.rol.breedtes.length > 1);
+  assert.ok(vloeren.length > 100);
+  const items = vloeren.map((p) => toListingItem(p));
+  const L = (sp) => buildListing(items, { ...sp, tot: "999" }, {}, undefined, filterProfiel("c04")).items;
+  for (const sp of [{}, { kleur: "grijs" }]) for (const k of L(sp)) assert.equal(k.kiestBreedte, true, k.slug);
+  for (const cm of [200, 300, 400]) {
+    const lijst = L({ rolbreedte: `${cm}-cm` });
+    assert.ok(lijst.length > 0, `${cm} cm`);
+    for (const k of lijst) {
+      assert.equal(k.kiestBreedte, undefined, k.slug);
+      // Ook bij de standaardvariant: zonder variant in de link staat de breedte op de productpagina open.
+      const v = vloeren.find((p) => p.id === k.id).variants.find((x) => x.id === k.variantId);
+      assert.equal(v?.rolCm, cm, k.slug);
+    }
+  }
+});
 // Of "desso" de Desso-producten vindt, beslist Shopify Search: scripts/test-zoeken.mjs.
 check("Desso staat onder Tarkett", () => {
   assert.equal(products.filter((p) => p.brand === "Desso" || p.facets.merk?.includes("Desso")).length, 0);
@@ -674,6 +757,18 @@ check("Desso staat onder Tarkett", () => {
   assert.ok(desso.length > 0 && desso.every((p) => p.brand === "Tarkett" && p.specs.find((s) => s.label === "Merk")?.value === "Tarkett"));
   assert.deepEqual(F.parseListState(new URLSearchParams("merk=desso,tarkett")).selection, { merk: ["tarkett"] });
   assert.equal(products.filter((p) => /^fuse b755/i.test(p.title)).length, 2, "Fuse B755: de twee ontwerpen moeten apart blijven");
+});
+check("zonder rolmaat: prijs zichtbaar, maar nergens te bestellen en niet in de feed", () => {
+  const zonder = products.filter(viaOfferte);
+  for (const p of zonder) {
+    assert.ok(p.pricing === "fixed" && p.variants.some((v) => v.price), `${p.slug}: geen prijs`);
+    assert.ok(!p.variants.some((v) => isPurchasable(p, v)), `${p.slug}: toch te bestellen`);
+    assert.equal(feedItems(p, []).length, 0, `${p.slug}: staat in de feed`);
+    assert.ok(!productJsonLd(p).offers, `${p.slug}: aanbod voor zoekmachines`);
+  }
+  // Wie wel een maat of rolbreedte heeft, blijft te bestellen: enkel behang en vloer van de rol kan hieronder vallen.
+  assert.ok(zonder.every((p) => p.rol && (p.rol.soort === "vloer" ? !p.rol.breedtes.length : !(p.rol.breedteCm && p.rol.lengteCm))));
+  assert.ok(products.filter((p) => p.rol?.soort === "vloer" && p.rol.breedtes.length).every((p) => !viaOfferte(p)));
 });
 check("geen voorraadbelofte aan zoekmachines", () => {
   for (const p of products) {

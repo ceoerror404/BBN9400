@@ -1,5 +1,5 @@
 import { routes } from "@/lib/routes";
-import { drempelInZin } from "./verzending";
+import { bedragInZin } from "./verzending";
 
 /**
  * Centrale bedrijfsgegevens — één plek voor adres, telefoon, openingsuren.
@@ -12,13 +12,14 @@ export const SITE = {
   url: (process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.brunic.be").replace(/\/$/, ""),
   /** Ondernemingsnummer (KBO/btw), zoals vermeld op brunic.be/contact (geverifieerd 30/09/2026). */
   companyNumber: process.env.SITE_COMPANY_NUMBER || "BE 0446.774.674",
-  tagline: "Sinds 1982 uw partner voor interieurdecoratie",
+  tagline: "Gordijnen, behang en vloeren in Ninove, sinds 1982",
   description:
-    "Gordijnen op maat uit eigen atelier, behang, vinyl, vasttapijt en tapijten in Ninove. Advies in de winkel, gratis opmeting en plaatsing aan huis.",
+    "Gordijnen op maat, behang, vinyl, vasttapijt en vloerkleden. Winkel in Ninove en webshop. Gratis opmeting in Ninove en de ruime Denderstreek.",
   /** Brunic bestaat sinds 1982 (bevestigd 13/11/2026); de nv dateert van 1992. */
   foundingDate: "1982",
   address: { street: "Ring-West 19", postalCode: "9400", city: "Ninove", region: "Oost-Vlaanderen", country: "België", countryCode: "BE" },
-  phone: { display: "054 33 73 52", href: "tel:+3254337352", e164: "+3254337352" },
+  // Vaste spaties: het nummer breekt nooit af aan het einde van een regel.
+  phone: { display: "054\u00a033\u00a073\u00a052", href: "tel:+3254337352", e164: "+3254337352" },
   email: "info@brunic.be",
   hours: [
     { days: "Maandag – zaterdag", time: "09:00 – 18:00" },
@@ -27,6 +28,9 @@ export const SITE = {
   /** Zelfde uren, machineleesbaar (JSON-LD). */
   openingHours: [{ days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], opens: "09:00", closes: "18:00" }],
   hoursShort: "Ma–za 9–18u",
+  /** In een lopende zin: "… , ma tot za van 9 tot 18 uur". */
+  hoursZin: "ma tot za van 9 tot 18 uur",
+  hoursLang: "Maandag tot zaterdag, 9 tot 18 uur",
   mapsUrl: "https://www.google.com/maps/search/?api=1&query=Brunic%20Ring-West%2019%209400%20Ninove",
   social: [
     { label: "Facebook", href: "https://www.facebook.com/BrunicNV", icon: "facebook" },
@@ -34,15 +38,10 @@ export const SITE = {
   ],
 } as const;
 
-type ServiceBericht = { text: string; strong: string; href: string; hoofdletters?: boolean };
+export type ServiceBericht = { text: string; href: string };
 
 /**
- * Berichten in de zwarte servicebalk (roteren). Enkel feiten; acties komen hier met echte voorwaarden.
+ * De zwarte servicebalk: één vast bericht, het roteert niet (WCAG 2.2.2, niets beweegt vanzelf).
  * De drempel voor gratis verzending is die van de winkelmand (lib/site/verzending.ts).
  */
-export const serviceBar = (gratisVerzendingVanaf: number): ServiceBericht[] => [
-  { text: "Gratis verzending in België", strong: `vanaf ${drempelInZin(gratisVerzendingVanaf)}`, href: routes.info("levering"), hoofdletters: true },
-  { text: "Bezoek onze winkel in Ninove", strong: "ma–za 9–18u", href: routes.store() },
-  { text: "Gordijnen op maat uit eigen atelier —", strong: "gratis opmeting aan huis", href: routes.measurement() },
-  { text: "Vragen? Bel ons op", strong: SITE.phone.display, href: SITE.phone.href },
-];
+export const serviceBar = (gratisVerzendingVanaf: number): ServiceBericht => ({ text: `Gratis verzending in België vanaf ${bedragInZin(gratisVerzendingVanaf)}`, href: routes.info("levering") });

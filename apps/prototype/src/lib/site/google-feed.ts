@@ -10,12 +10,12 @@
  * altijd die van de productpagina waar de link naartoe gaat.
  *
  * Wat erin staat: één item per variant die de klant online kan kopen. Niet: producten met
- * prijs op aanvraag (etalage of € 0), producten zonder foto en stalen.
+ * prijs op aanvraag (etalage of € 0), producten die via een offerte gaan, producten zonder foto en stalen.
  * Verzendkosten staan er bewust niet in: de kassa rekent ze per bestelling (Shopify › Markets),
  * ze worden één keer ingesteld in Merchant Center.
  */
 import type { CategoryNode, Product, SalesUnit, Variant } from "@/lib/catalog/types";
-import { imagesForVariant, isIndexable, isStaal, kleurOptie, m2PerDoos, variantLabel } from "@/lib/catalog/product";
+import { imagesForVariant, isIndexable, isStaal, kleurOptie, m2PerDoos, variantLabel, viaOfferte } from "@/lib/catalog/product";
 import { normalize } from "@/lib/catalog/tekst";
 import { routes } from "@/lib/routes";
 import { SITE } from "./config";
@@ -80,7 +80,7 @@ function kort(tekst: string, max: number): string {
 
 /** Een variant die online te koop is: het product heeft een vaste prijs, de variant ook, en het is geen staal. */
 export function inFeed(p: Product, v: Variant): boolean {
-  return p.pricing === "fixed" && isIndexable(p) && Boolean(v.price && v.price.amount.amount > 0) && !isStaal(v);
+  return p.pricing === "fixed" && !viaOfferte(p) && isIndexable(p) && Boolean(v.price && v.price.amount.amount > 0) && !isStaal(v);
 }
 
 function beschrijving(p: Product, naam: string): string {

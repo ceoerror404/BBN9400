@@ -1,5 +1,8 @@
 import type { ImageRef } from "@/lib/catalog/types";
 
+/** Een beeld voor een vierkante tegel. `onderaan`: het product staat onderaan de foto, dus daar bijsnijden. */
+export type TegelBeeld = ImageRef & { onderaan?: boolean };
+
 /**
  * Alle redactionele beelden van de site op één plek: homepage, categoriebanners,
  * diensten en inspiratie-artikels.
@@ -12,26 +15,19 @@ import type { ImageRef } from "@/lib/catalog/types";
  * Eigen foto's (atelier, winkel, klanten) komen na de fotoshoot; vervang dan hier de URL.
  */
 export const BEELD = {
-  /* Homepage */
-  hero: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-james-ado-45b467cc58.jpg?v=1790779164", alt: "Bordeauxrode velours gordijnen voor een hoog raam in een lichte inkomhal" }, // ADO · James (2048×1365)
-  campagneStoffen: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-shell-ado-92acddc51c.jpg?v=1790779083", alt: "Zeegroene gordijnen in een lichte woonkamer" }, // ADO · Shell (1574×2048)
-  campagneBehang: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-floral-tree-borastapeter-cf99dec041.jpg?v=1790783467", alt: "Donkergroen behang met bladmotief achter een chaise longue" }, // Boråstapeter · Floral Tree (930×1240)
-  trendNaturel: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-hip-rose-borastapeter-4db71bb830.jpg?v=1790783824", alt: "Okergele wand onder een houten dakschuinte met een donkere ladekast" }, // Boråstapeter · Hip Rose (1536×2048)
-  trendGrafisch: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/fotobehang-cirkels-in-bauhaus-stijl-roze-okergeel-en-mintgroen-estahome-264258fe9e.jpg?v=1791204476", alt: "Eetkamer met fotobehang in Bauhaus-stijl: roze, okergele en mintgroene cirkels en vlakken" }, // ESTAhome · Cirkels in Bauhaus-stijl (1365×2048)
-  trendDiep: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-lumiere-dimout-fr-ado-7cfc9d6809.jpg?v=1790779254", alt: "Slaapkamer met nachtblauwe gordijnen en donkere wanden" }, // ADO · Lumiere Dimout FR (1536×2048)
-  inspStijl: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-lilla-lyckan-borastapeter-7c178ca1b7.jpg?v=1790783909", alt: "Zolderkamer met fijn beige behang, een sculpturale fauteuil en een staande lamp" }, // Boråstapeter · Lilla Lyckan (1536×2048)
-  inspKleur: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-easy-ado-3e509eacea.jpg?v=1790779233", alt: "Kleurrijke woonkamer met blauwe wand, okergele zetel en roze tapijt" }, // ADO · Easy (1536×2048)
-  inspAdvies: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-vega-ado-da154a8551.jpg?v=1790779254", alt: "Taupe gordijnen voor een hoog raam naast een rieten stoel" }, // ADO · Vega (1536×2048)
-  inspOnderhoud: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/vasttapijt-ultrasoft-balsan-acd280045a.jpg?v=1790783483", alt: "Grijs vasttapijt in een woonkamer met salontafel" }, // Balsan · Ultrasoft (2048×1367)
-  tegelNieuw: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-angsflora-borastapeter-4ca8af5559.jpg?v=1790783902", alt: "Zetel voor een wand met fijn groen bloemenbehang" }, // Boråstapeter · Angsflora (1536×2048)
-  tegelOpMaat: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-tiny-ado-a79428c595.jpg?v=1790779454", alt: "Transparante vouwgordijnen in een eetkamer met tuinzicht" }, // ADO · Tiny (1536×2048)
-  tegelInspiratie: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-waldemar-borastapeter-44fa157f06.jpg?v=1790783549", alt: "Leeshoek in een landelijke keuken met grijsblauw bladbehang" }, // Boråstapeter · Waldemar (1536×2048)
+  /* Homepage: hero, het blok over maatwerk, en de ingangen (ook in het menu en bij zoeken) */
+  hero: { src: "/hero/thuis-foto-1920.webp", alt: "Woonkamer met fotobehang van een Italiaans landschap met pijnbomen, terracotta gordijnen tot op de vloer en een tapijt met golvende lijnen in bruin en beige" }, // sfeerfoto Ragolle met behang en gordijnkleur uit onze shop, zie data/home.ts
+  maatwerk: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-dark-loft79-2d5aa94d5e.jpg?v=1790780377", alt: "Donker gordijn tot op de vloer naast een raam met zicht op de tuin" }, // Loft79 · Dark (2048×2048)
+  ingangGordijnen: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-karst-artelux-201e0d522f.jpg?v=1790779888", alt: "Grijsgroen gordijn voor een schuifraam in een woonkamer" }, // Artelux · Karst (2048×2048)
+  ingangBehang: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/fotobehang-italiaans-landschap-beige-estahome-159666-286b3c5636.jpg?v=1791205331", alt: "Slaapkamer met fotobehang van een Italiaans landschap in zandtinten" }, // ESTAhome · Italiaans landschap beige (2048×1365)
+  ingangVloer: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/columbian_oak_139l_cv_beauflor_rsh_01.jpg?v=1792418308", alt: "Lichte woonkamer met een vinylvloer in eikdessin" }, // Beauflor · Blacktex Columbian Oak (1000×748)
+  ingangVasttapijt: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/vasttapijt-celestial-associated-weavers-a91baeaf74.jpg?v=1790776963", alt: "Groen vasttapijt onder een houten stoel" }, // Associated Weavers · Celestial (1920×960)
+  ingangTapijten: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/mehari-0098-6727-02-foto.jpg?v=1792507680", alt: "Vloerkleed onder een salontafel voor een groene zetel", onderaan: true }, // Ragolle · Mehari 0098 (2668×4000)
 
   /* Hoofdcategorieën (banner op de categoriepagina + tegels) */
   catGordijnen: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-darjeeling-ado-3a813bf07c.jpg?v=1790779151", alt: "Oudroze linnen gordijnen in een lichte eetkamer" }, // ADO · Darjeeling (1941×1500)
   catBehang: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/behang-tropische-bladeren-groen-grijs-walls4you-b1370888b4.jpg?v=1791204585", alt: "Behang met groene tropische bladeren achter een lichte hoekzetel" }, // Walls4You · Tropische bladeren groen grijs (2048×1365)
   catTapijten: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/vloerkleed-kasak-louis-de-poortere-c86cbe8739.webp?v=1790784282", alt: "Rood vloerkleed in een moderne woonkamer" }, // Louis De Poortere · Kasak (1280×969)
-  catVloer: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/vasttapijt-silk-associated-weavers-e5e7238965.jpg?v=1790783286", alt: "Crèmekleurig vasttapijt in een woonkamer met rode wanden" }, // Associated Weavers · Silk (1920×960)
 
   /* Diensten (Op maat & plaatsing) */
   dienstGordijnen: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-miran-ado-870742303b.jpg?v=1790779330", alt: "Eetkamer met lichte gordijnen voor hoge boogramen" }, // ADO · Miran (1536×2048)
@@ -54,7 +50,7 @@ export const BEELD = {
   artTapijtOnderhoud: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/vloerkleed-ushak-louis-de-poortere-225cde612a.webp?v=1790784212", alt: "Vloerkleed op een visgraatparket met een fauteuil" }, // Louis De Poortere · Ushak (1280×854)
   artGordijnenOnderhoud: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-felina-ado-6c52db2fb4.jpg?v=1790779314", alt: "Witte vitrage met embrasse naast een fauteuil" }, // ADO · Felina (1536×2048)
   artAtelier: { src: "https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-sunset-dimout-fr-ado-a90867c757.jpg?v=1790779161", alt: "Close-up van een geweven gordijnstof in plooien" }, // ADO · Sunset Dimout FR (2048×1365)
-} satisfies Record<string, ImageRef>;
+} satisfies Record<string, TegelBeeld>;
 
 /**
  * Tegelbeeld per subcategorie (Shopify-collectiehandle). Een subcategorie zonder regel hier

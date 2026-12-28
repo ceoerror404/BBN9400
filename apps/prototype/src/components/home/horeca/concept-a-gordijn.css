@@ -1,0 +1,179 @@
+/* Voorstel A: het gordijn. Maten in px, zoals de rest van de homepage. */
+.ga {
+  position: relative;
+}
+.ga-raam {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-tile);
+  background: #121b33;
+  color: #fff;
+}
+.ga-zaal {
+  position: absolute;
+  bottom: 0;
+  left: 13%;
+  width: 100%;
+  height: 440px;
+}
+.ga-zaal-foto {
+  object-position: 50% 100%;
+}
+
+/* De stof tot het canvas getekend is. Zonder JavaScript blijft ze hangen, met dezelfde foto en kleur. */
+.ga-stof,
+.ga-doek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ga-stof {
+  background-color: #1a2747;
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 92% 68%, 74% 78%, 54% 88%, 34% 100%, 0 100%);
+}
+.ga-stof-foto {
+  background-color: rgb(34 50 94);
+  background-image:
+    linear-gradient(rgb(132 132 132), rgb(132 132 132)),
+    url("https://cdn.shopify.com/s/files/1/1072/8662/6636/files/gordijnstof-sunset-dimout-fr-ado-a90867c757.jpg?v=1790779161&width=960");
+  background-size:
+    auto,
+    460px 100%;
+  background-blend-mode: multiply, luminosity;
+}
+.ga-stof[data-klaar] {
+  visibility: hidden;
+}
+
+.ga-tekst {
+  position: relative;
+  padding: 32px 20px 330px;
+}
+.ga-tekst h2 {
+  overflow-wrap: normal; /* "woonzorgcentrum" loopt op een tablet enkele px onder het gordijn in plaats van te breken */
+  font-size: min(34px, 8.7vw);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.ga-tekst p {
+  margin-top: 16px;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+.ga-link {
+  /* Raakvlak van 44 px zonder de regels uit elkaar te duwen. */
+  padding-block: 12px;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+/* Grote letters in de browser: de link mag dan afbreken, anders steekt hij uit het doek. */
+@media (width < 18rem) {
+  .ga-link {
+    white-space: normal;
+  }
+}
+.ga-link:hover,
+.ga-bel:hover {
+  text-decoration-thickness: 2px;
+}
+.ga-knoppen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  margin-top: 24px;
+}
+.ga-knop {
+  background: #fff;
+  color: var(--color-ink);
+}
+.ga-knop:hover {
+  background: var(--color-sand);
+}
+.ga-bel {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.ga-bijschrift {
+  margin-top: 8px;
+  padding-inline: 20px;
+  font-size: var(--klein);
+  line-height: 1.9;
+  text-wrap: balance;
+}
+
+@media (min-width: 768px) {
+  .ga-bijschrift {
+    padding-inline: 0;
+    text-align: right;
+  }
+  .ga-raam {
+    display: flex;
+    align-items: center;
+    min-height: 540px;
+  }
+  .ga-zaal {
+    inset: 0 0 0 auto;
+    width: 68%;
+    left: auto;
+    height: auto;
+  }
+  .ga-zaal-foto {
+    object-position: 50% 92%;
+  }
+  .ga-stof {
+    clip-path: polygon(0 0, 60% 0, 59% 20%, 56% 40%, 51% 60%, 45% 80%, 36% 100%, 0 100%);
+  }
+  .ga-tekst {
+    width: 50%;
+    padding: 48px 0 48px 32px;
+  }
+  .ga-tekst h2 {
+    font-size: 40px;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* De stof loopt hier smaller toe: knop en nummer onder elkaar, zodat niets op de zoom komt. */
+  .ga-knoppen {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+@media (min-width: 1024px) {
+  /* 49 px: door de zoom van 0,9 staat er 44 px op het scherm. */
+  .ga-link {
+    padding-block: 13px;
+  }
+  .ga-bel {
+    min-height: 49px;
+  }
+  .ga-raam {
+    min-height: 610px;
+  }
+  .ga-tekst {
+    width: 43%;
+    padding: 64px 0 64px 48px;
+  }
+  .ga-tekst h2 {
+    font-size: 54px;
+    line-height: 1.08;
+  }
+  .ga-tekst p {
+    margin-top: 24px;
+    max-width: 520px;
+  }
+  .ga-knoppen {
+    margin-top: 32px;
+  }
+}

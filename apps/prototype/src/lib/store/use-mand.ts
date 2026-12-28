@@ -1,27 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CartLine, SalesUnit } from "@/lib/catalog/types";
-import { lineTotal } from "@/lib/catalog/product";
 import { SITE } from "@/lib/site/config";
 import { lopendeKassa, SHOPIFY_CART, useCart } from "./stores";
-import { useProducts, type LiteProduct, type LiteVariant } from "./use-products";
+import { isGeblokkeerd, mandBedragen, mandRij } from "./mand-rekenen";
+import { useProducts } from "./use-products";
 
-/** Bedragen van één regel, in euro incl. btw. */
-export type MandBedrag = { perEenheid: number; vergelijk: number | null; totaal: number };
-
-export type MandRij = {
-  line: CartLine;
-  /** Ontbreekt het product of de variant, dan kent de catalogus ze niet meer. */
-  p?: LiteProduct;
-  v?: LiteVariant;
-  unit: SalesUnit;
-  /** Niet online te koop: prijs op aanvraag (B25). */
-  aanvraag: boolean;
-  uitverkocht: boolean;
-  /** null = geen prijs (op aanvraag of onbekend product). */
-  bedrag: MandBedrag | null;
-};
+export type { MandBedrag, MandRij } from "./mand-rekenen";
 
 /**
  * De winkelmand zoals de schermen ze tonen: de winkelmandpagina (cart-view.tsx) en het
@@ -38,44 +23,16 @@ export type MandRij = {
 export function useMand(actief = true) {
   const cart = useCart();
   // Beschikbaarheid live uit Shopify: een intussen uitverkochte uitvoering ziet de klant hier al.
-  const { map, loading } = useProducts(actief ? cart.lines.map((l) => l.productId) : [], { live: true });
+  const { map, loading, mislukt, opnieuw } = useProducts(actief ? cart.lines.map((l) => l.productId) : [], { live: true });
+  /** De mand zelf of haar productgegevens konden niet opgehaald worden. */
+  const laadFout = cart.laadFout || (mislukt && cart.lines.length > 0);
+  const laden = !laadFout && (!cart.hydrated || (loading && cart.lines.length > 0));
 
-  const rijen: MandRij[] = cart.lines.map((line) => {
-    const p = map.get(line.productId);
-    const v = p?.variants.find((x) => x.id === line.variantId);
-    let bedrag: MandBedrag | null = null;
-    if (p && v?.price) {
-      const shopify = cart.kosten.get(line.variantId);
-      bedrag =
-        shopify && shopify.quantity === line.quantity
-          ? { perEenheid: shopify.perEenheid, vergelijk: shopify.vergelijk, totaal: shopify.totaal }
-          : { perEenheid: v.price.amount.amount, vergelijk: v.price.compareAt?.amount ?? null, totaal: lineTotal(v.price.amount.amount, line.quantity) };
-    }
-    return {
-      line,
-      p,
-      v,
-      unit: v?.price?.unit ?? p?.unit ?? "stuk",
-      aanvraag: Boolean(p && v && (p.pricing === "on-request" || !v.price)),
-      uitverkocht: v?.availability === "uitverkocht",
-      bedrag,
-    };
-  });
+  const rijen = cart.lines.map((line) => mandRij(line, map.get(line.productId), cart.kosten));
+  const geblokkeerd = laden || laadFout ? [] : rijen.filter(isGeblokkeerd);
+  const { geldig, subtotaal, bestelwaarde, besparing } = mandBedragen(rijen, cart.bestelkorting);
 
-  const geldig = rijen.filter((r) => r.bedrag);
-  // Producten op aanvraag (geen prijs) of uitverkocht kunnen niet naar de kassa (B25).
-  const geblokkeerd = rijen.filter((r) => r.aanvraag || r.uitverkocht);
-  // Elke regel is al afgerond op de cent; optellen in centen, zonder zwevendekommafouten.
-  const subtotaal = geldig.reduce((cents, r) => cents + Math.round(r.bedrag!.totaal * 100), 0) / 100;
-  // Na korting: op dit bedrag kiest Shopify het verzendtarief (lib/site/verzending.ts).
-  const bestelwaarde = Math.max(0, subtotaal - cart.bestelkorting);
-  const besparing =
-    geldig.reduce((cents, r) => {
-      const b = r.bedrag!;
-      return cents + Math.round((lineTotal(b.vergelijk ?? b.perEenheid, r.line.quantity) - lineTotal(b.perEenheid, r.line.quantity)) * 100);
-    }, 0) / 100;
-
-  return { cart, rijen, geldig, geblokkeerd, subtotaal, bestelwaarde, besparing, laden: !cart.hydrated || (loading && cart.lines.length > 0) };
+  return { cart, rijen, geldig, geblokkeerd, subtotaal, bestelwaarde, besparing, laden, laadFout, opnieuwLaden: cart.laadFout ? cart.opnieuwLaden : opnieuw };
 }
 
 /**
@@ -87,6 +44,14 @@ export function useAfrekenen() {
   const cart = useCart();
   const [bezig, setBezig] = useState(false);
   const [fout, setFout] = useState("");
+  const wisFout = () => setFout("");
+  // De melding hoort bij de mand van dat moment: wijzigt de klant iets, dan is ze weg, ook als hij het terugzet.
+  const inhoud = cart.lines.map((l) => `${l.variantId}x${l.quantity}`).sort().join(",");
+  const [vorige, setVorige] = useState(inhoud);
+  if (vorige !== inhoud) {
+    setVorige(inhoud);
+    setFout("");
+  }
   const loopt = useRef(false);
 
   // Met "terug" uit de Shopify-kassa (bfcache) stond de knop nog op "Even geduld…".
@@ -125,14 +90,14 @@ export function useAfrekenen() {
           // De knop blijft op "Even geduld…" tot de kassa geladen is.
           return;
         }
-        setFout(data.error ?? "Afrekenen lukte niet.");
+        setFout(data.error ?? `Afrekenen lukte niet. Probeer het opnieuw, of bel ons: ${SITE.phone.display}.`);
       }
     } catch {
-      setFout(`Afrekenen lukte niet. Probeer opnieuw of bel ons op ${SITE.phone.display}.`);
+      setFout(`Afrekenen lukte niet. Probeer het opnieuw, of bel ons: ${SITE.phone.display}.`);
     }
     loopt.current = false;
     setBezig(false);
   };
 
-  return { afrekenen, bezig, fout };
+  return { afrekenen, bezig, fout, wisFout };
 }

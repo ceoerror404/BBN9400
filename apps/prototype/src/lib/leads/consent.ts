@@ -9,6 +9,12 @@
  */
 export const SERVICE_CONSENT_TEKST = "Ik ga ermee akkoord dat Brunic mijn gegevens gebruikt om mij te contacteren over deze aanvraag.";
 
+/**
+ * De nieuwsbrief staat uit sinds 28/12/2026 (beslist): geen band boven de voettekst en geen
+ * vinkje in het aanvraagformulier. Zet dit op `true` zodra er iemand is die hem schrijft.
+ */
+export const NIEUWSBRIEF_AAN: boolean = false;
+
 export const MARKETING_CONSENT_TEKST =
   "Ja, ik ontvang graag interieurinspiratie en aanbiedingen van Brunic per e-mail. Ik kan mij op elk moment uitschrijven.";
 
@@ -20,7 +26,7 @@ export const NIEUWSBRIEF_TEKST = "Schrijf u in voor inspiratie, nieuwe collectie
  * Lukt het niet, dan null — het ruwe nummer belandt dan in de notitie.
  */
 export function normaliseerTelefoon(ruw: string): string | null {
-  const cijfers = ruw.replace(/[^\d+]/g, "");
+  const cijfers = ruw.replace(/\(0\)/, "").replace(/[^\d+]/g, "");
   if (!cijfers) return null;
   if (cijfers.startsWith("+")) return /^\+\d{8,15}$/.test(cijfers) ? cijfers : null;
   if (cijfers.startsWith("00")) {
@@ -33,6 +39,3 @@ export function normaliseerTelefoon(ruw: string): string | null {
   }
   return null;
 }
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-export const geldigEmail = (x: string) => EMAIL.test(x);

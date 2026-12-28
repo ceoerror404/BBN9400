@@ -1,62 +1,120 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { QuantityRule, SalesUnit } from "@/lib/catalog/types";
 import { formatQuantity, UNIT_NAME } from "@/lib/catalog/product";
+import { useVroegGetypt } from "@/lib/site/vroeg";
 import { Icon } from "@/components/ui/icon";
+import { clampQuantity, leesAantal } from "./aantal";
 
-const round = (n: number) => Math.round(n * 100) / 100;
-
-/** "2,5" of "2.5" → 2.5; leeg of ongeldig → NaN. */
-function parseDecimal(text: string): number {
-  const t = text.trim().replace(",", ".");
-  return t === "" ? Number.NaN : Number(t);
-}
+export { clampQuantity };
 
 /**
- * Tekstveld voor meterware: de invoer blijft lokaal tijdens het typen (een leeg veld
- * verwijdert dus niets) en wordt pas bij verlaten gecorrigeerd naar min/stap/max.
+ * Tekstveld: de invoer blijft lokaal tijdens het typen en wordt pas bij verlaten gecorrigeerd naar
+ * min/stap/max. Een leeg of onleesbaar veld verandert niets: het aantal van vóór het typen komt terug.
+ * Wijzigt het aantal elders (een ander tabblad, een wijziging die mislukt), dan volgt het veld, maar nooit
+ * tussen twee toetsen: een volgend cijfer zou anders achter het nieuwe aantal belanden.
  * Komma en punt zijn allebei geldig als decimaalteken.
  */
-function DecimalField({ id, value, rule, onChange }: { id: string; value: number; rule: QuantityRule; onChange: (q: number) => void }) {
-  const [draft, setDraft] = useState(formatQuantity(value));
-  const [editing, setEditing] = useState(false);
+function DecimalField({
+  id,
+  value,
+  rule,
+  onChange,
+  onAfgerond,
+  className = "w-14",
+}: {
+  id: string;
+  value: number;
+  rule: QuantityRule;
+  onChange: (q: number) => void;
+  onAfgerond?: (ingevuld: number, wordt: number) => void;
+  className?: string;
+}) {
+  /** De tekst zolang de klant typt; null = het veld toont `value`. Enkel de cursor in het veld zetten telt niet als typen. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const typt = draft !== null;
+  /** Het aantal bij het begin van het typen. Wie "18" wist met de backspace, gaf onderweg "1" door. */
+  const ervoor = useRef(value);
+  /** Wat de klant bij dit typen het laatst doorgaf; null = nog niets. */
+  const gegeven = useRef<number | null>(null);
+  const veld = useRef<HTMLInputElement>(null);
+  // Safari laat de cursor in het veld staan als de klant op een knop klikt. Ook dan is het typen gedaan.
+  // Bij het indrukken, niet bij het loslaten: wie het aantal met de muis selecteert, laat vaak naast het veld los.
+  // Een klik van spraakbediening of een schermlezer (detail 0) heeft geen indrukken.
   useEffect(() => {
-    if (!editing) setDraft(formatQuantity(value));
-  }, [value, editing]);
+    if (!typt) return;
+    const elders = (e: MouseEvent) => {
+      if (e.target !== veld.current && (e.type === "mousedown" || e.detail === 0)) veld.current?.blur();
+    };
+    document.addEventListener("mousedown", elders, true);
+    document.addEventListener("click", elders, true);
+    return () => {
+      document.removeEventListener("mousedown", elders, true);
+      document.removeEventListener("click", elders, true);
+    };
+  }, [typt]);
+
+  const typ = (tekst: string) => {
+    if (!typt) {
+      ervoor.current = value;
+      gegeven.current = null;
+    }
+    setDraft(tekst);
+    const n = leesAantal(tekst);
+    if (n === null) return;
+    const wordt = clampQuantity(n, rule);
+    gegeven.current = wordt;
+    onChange(wordt);
+    // Ook tijdens het typen: verschijnt de uitleg pas bij het verlaten, dan schuift de knop weg onder een klik.
+    onAfgerond?.(n, wordt);
+  };
+  /** De klant is klaar met typen: het veld toont weer wat er echt in de mand zit. */
+  const rondAf = (tekst: string) => {
+    setDraft(null);
+    const n = leesAantal(tekst);
+    // Onleesbaar: een tussenstand die al doorging, wordt weer het aantal van ervoor. Leesbaar: enkel nog eens
+    // doorgeven als het intussen mislukte, zodat de kassa krijgt wat er in het veld staat.
+    const wordt = n !== null ? clampQuantity(n, rule) : value === gegeven.current ? ervoor.current : value;
+    if (wordt !== value) onChange(wordt);
+  };
+  useVroegGetypt(veld, formatQuantity(value), (tekst, klaar) => {
+    typ(tekst);
+    if (!klaar) return;
+    setDraft(null);
+    if (leesAantal(tekst) === null && veld.current) veld.current.value = formatQuantity(value);
+  });
 
   return (
     <input
+      ref={veld}
       id={id}
       type="text"
       inputMode="decimal"
       autoComplete="off"
-      value={draft}
-      onFocus={() => setEditing(true)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const n = parseDecimal(e.target.value);
-        if (Number.isFinite(n) && n >= rule.min && (rule.max === undefined || n <= rule.max)) onChange(n);
-      }}
-      onBlur={() => {
-        setEditing(false);
-        const n = clampQuantity(parseDecimal(draft), rule);
-        setDraft(formatQuantity(n));
-        onChange(n);
+      value={draft ?? formatQuantity(value)}
+      onChange={(e) => typ(e.target.value)}
+      onBlur={(e) => {
+        if (typt) rondAf(e.target.value);
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
       }}
-      className="h-full w-14 bg-transparent text-center text-[15px]"
+      className={`h-full bg-transparent text-center text-[max(15px,var(--klein))] ${className}`}
     />
   );
 }
 
-/** Snap naar de stapgrootte en binnen min/max. */
-export function clampQuantity(q: number, rule: QuantityRule): number {
-  if (!Number.isFinite(q)) return rule.min;
-  const stepped = rule.min + Math.round((q - rule.min) / rule.step) * rule.step;
-  return round(Math.min(rule.max ?? 999, Math.max(rule.min, stepped)));
+/** `erbij` is er enkel bij − en +: het verschil met wat er stond. Een ingetikt aantal is vast. */
+type BijWijziging = (q: number, erbij?: number) => void;
+
+/** Eén keer − of +. Op de grens gebeurt er niets, behalve dat + op het maximum gemeld wordt. */
+function stap(richting: 1 | -1, value: number, rule: QuantityRule, onChange: BijWijziging, onMaximum?: (max: number) => void) {
+  const max = rule.max ?? Number.POSITIVE_INFINITY;
+  const opGrens = richting === 1 ? value >= max : value <= rule.min;
+  const q = opGrens ? value : clampQuantity(value + richting * rule.step, rule);
+  if (!opGrens) onChange(q, q - value);
+  if (richting === 1 && q >= max) onMaximum?.(max);
 }
 
 /**
@@ -70,12 +128,15 @@ export function QuantityStepper({
   rule,
   value,
   onChange,
+  onMaximum,
   naam,
 }: {
   unit: SalesUnit;
   rule: QuantityRule;
   value: number;
-  onChange: (q: number) => void;
+  onChange: BijWijziging;
+  /** Met + op het maximum gekomen, of er nog eens op gedrukt; na `onChange`. */
+  onMaximum?: (max: number) => void;
   /** Productnaam, voor de labels van de knoppen. */
   naam: string;
 }) {
@@ -87,7 +148,7 @@ export function QuantityStepper({
     <div role="group" aria-label={`Hoeveelheid: ${naam}`} className="inline-flex shrink-0 items-center rounded-[var(--radius-field)] border border-line-strong bg-white">
       <button
         type="button"
-        onClick={() => !opMin && onChange(clampQuantity(value - rule.step, rule))}
+        onClick={() => stap(-1, value, rule, onChange)}
         aria-disabled={opMin}
         className={`${knop} rounded-l-[var(--radius-field)]`}
         aria-label={`${formatQuantity(rule.step)} ${UNIT_NAME[unit].short} minder`}
@@ -95,14 +156,14 @@ export function QuantityStepper({
         <Icon name="minus" size={18} />
       </button>
       {/* Vaste minimumbreedte: van 9 naar 10 verschuift de +-knop niet. */}
-      <output className={`px-1 text-center text-[15px] tabular-nums ${unit === "stuk" ? "min-w-9" : "min-w-16"}`}>
+      <output className={`px-1 text-center text-[max(15px,var(--klein))] tabular-nums ${unit === "stuk" ? "min-w-9" : "min-w-16"}`}>
         <span className="sr-only">Hoeveelheid: </span>
         {formatQuantity(value)}
-        {unit !== "stuk" && <span className="ml-1 text-[13px] text-ink-60">{UNIT_NAME[unit].short}</span>}
+        {unit !== "stuk" && <span className="ml-1 text-klein text-ink-60">{unit === "rol" ? UNIT_NAME.rol[value === 1 ? "one" : "many"] : UNIT_NAME[unit].short}</span>}
       </output>
       <button
         type="button"
-        onClick={() => !opMax && onChange(clampQuantity(value + rule.step, rule))}
+        onClick={() => stap(1, value, rule, onChange, onMaximum)}
         aria-disabled={opMax}
         className={`${knop} rounded-r-[var(--radius-field)]`}
         aria-label={`${formatQuantity(rule.step)} ${UNIT_NAME[unit].short} meer`}
@@ -114,63 +175,40 @@ export function QuantityStepper({
 }
 
 /**
- * Hoeveelheid kiezen in de verkoopeenheid. Stuks/rollen: keuzelijst (zoals de
- * referentie). Meter/m²: −/+ met invoerveld (decimaal, stap uit de productregel).
+ * Hoeveelheid kiezen in de verkoopeenheid: −/+ met een invoerveld en de eenheid erbij
+ * ("− 4 rollen +"). Stap, minimum en maximum komen uit de productregel.
  */
 export function QuantityInput({
   unit,
   rule,
   value,
   onChange,
-  compact = false,
+  onAfgerond,
 }: {
   unit: SalesUnit;
   rule: QuantityRule;
   value: number;
-  onChange: (q: number) => void;
-  compact?: boolean;
+  onChange: BijWijziging;
+  /**
+   * Na `onChange`, tijdens het typen en bij het verlaten van het veld: wat de klant intikte en wat het werd.
+   * Gelijk = er is niets afgerond. Ook met + op het maximum: dan is het eerste getal één stap te veel.
+   */
+  onAfgerond?: (ingevuld: number, wordt: number) => void;
 }) {
   const id = useId();
   const decimal = unit === "meter" || unit === "m2";
 
-  if (!decimal) {
-    const max = Math.min(rule.max ?? 10, 20);
-    const options: number[] = [];
-    for (let q = rule.min; q <= max; q += rule.step) options.push(q);
-    // De huidige waarde moet altijd zichtbaar zijn, ook als ze buiten de lijst valt.
-    if (!options.includes(value)) {
-      options.push(value);
-      options.sort((a, b) => a - b);
-    }
-    return (
-      <div className="relative shrink-0">
-        <label htmlFor={id} className="sr-only">
-          Aantal ({UNIT_NAME[unit].many})
-        </label>
-        <select
-          id={id}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className={`h-12 appearance-none rounded-[var(--radius-field)] border border-line-strong bg-white pl-4 pr-10 text-[15px] hover:border-ink ${compact ? "w-[76px]" : "w-[84px]"}`}
-        >
-          {options.map((q) => (
-            <option key={q} value={q}>
-              {q}
-            </option>
-          ))}
-        </select>
-        <Icon name="chevronDown" size={20} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-      </div>
-    );
-  }
-
+  const opMin = value <= rule.min;
+  const opMax = rule.max !== undefined && value >= rule.max;
+  // Op de grens aria-disabled, niet disabled: de knop houdt de focus.
+  const knop = "flex h-full w-11 items-center justify-center hover:bg-mist aria-disabled:cursor-not-allowed aria-disabled:text-ink-40 aria-disabled:hover:bg-transparent";
   return (
     <div className="flex h-12 shrink-0 items-center rounded-[var(--radius-field)] border border-line-strong bg-white">
       <button
         type="button"
-        onClick={() => onChange(clampQuantity(value - rule.step, rule))}
-        disabled={value <= rule.min}
-        className="flex h-full w-10 items-center justify-center rounded-l-[var(--radius-field)] hover:bg-mist disabled:text-ink-40"
+        onClick={() => stap(-1, value, rule, onChange)}
+        aria-disabled={opMin}
+        className={`${knop} rounded-l-[var(--radius-field)]`}
         aria-label={`${formatQuantity(rule.step)} ${UNIT_NAME[unit].short} minder`}
       >
         <Icon name="minus" size={18} />
@@ -178,15 +216,15 @@ export function QuantityInput({
       <label htmlFor={id} className="sr-only">
         Hoeveelheid in {UNIT_NAME[unit].many}
       </label>
-      <DecimalField id={id} value={value} rule={rule} onChange={onChange} />
-      <span className="pr-1 text-[14px] text-ink-60" aria-hidden="true">
-        {UNIT_NAME[unit].short}
+      <DecimalField id={id} value={value} rule={rule} onChange={onChange} onAfgerond={onAfgerond} className={decimal ? "w-14" : "w-11"} />
+      <span className="pr-1 text-klein text-ink-60" aria-hidden="true">
+        {decimal ? UNIT_NAME[unit].short : value === 1 ? UNIT_NAME[unit].one : UNIT_NAME[unit].many}
       </span>
       <button
         type="button"
-        onClick={() => onChange(clampQuantity(value + rule.step, rule))}
-        disabled={rule.max !== undefined && value >= rule.max}
-        className="flex h-full w-10 items-center justify-center rounded-r-[var(--radius-field)] hover:bg-mist disabled:text-ink-40"
+        onClick={() => stap(1, value, rule, onChange, (max) => onAfgerond?.(max + rule.step, max))}
+        aria-disabled={opMax}
+        className={`${knop} rounded-r-[var(--radius-field)]`}
         aria-label={`${formatQuantity(rule.step)} ${UNIT_NAME[unit].short} meer`}
       >
         <Icon name="plus" size={18} />

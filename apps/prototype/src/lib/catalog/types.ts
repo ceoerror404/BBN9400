@@ -7,6 +7,8 @@
  * zich hierop mappen, maar niets hier veronderstelt dat de front een Shopify-thema is.
  */
 
+import type { RolInfo } from "./rol";
+
 /* ------------------------------------------------------------------ */
 /* Categorieën                                                          */
 /* ------------------------------------------------------------------ */
@@ -117,6 +119,8 @@ export type ProductImage = ImageRef & {
   /** Vorm van het tapijt op de foto als die niet rechthoekig is ("Rond", "Organisch", "Loper"). */
   vorm?: string;
   soort?: FotoSoort;
+  /** Kleinste zijde van het bronbestand in px, als die bekend is. */
+  px?: number;
 };
 
 export type OptionValue = {
@@ -131,6 +135,9 @@ export type ProductOption = {
   values: OptionValue[];
 };
 
+/** Tariefgroep voor de levering, zoals in Shopify (lib/site/verzending.ts): `licht` = behang en tapijten, `zwaar` = de rest. */
+export type LeverKlasse = "licht" | "zwaar";
+
 export type Variant = {
   id: string;
   /** Artikelnummer (Shopify SKU = ERP-artikelnummer). */
@@ -143,6 +150,8 @@ export type Variant = {
   kleurfamilies?: string[];
   /** Maatklasse van de breedte (MAAT_BUCKETS). Stalen hebben er geen. */
   maatKlasse?: string;
+  /** Rolbreedte in cm, als het product van een rol gesneden wordt en de breedte bekend is. */
+  rolCm?: number;
   /** Vorm uit de maat ("Rond", "Rechthoekig"…). */
   vorm?: string;
   /**
@@ -177,6 +186,9 @@ export type Product = {
   primaryCategoryId: CategoryId;
   pricing: PricingMode;
   quantity: QuantityRule;
+  leverklasse: LeverKlasse;
+  /** Enkel bij vloer van de rol en behang op rol (lib/catalog/rol.ts). */
+  rol?: RolInfo;
   images: ProductImage[];
   options: ProductOption[];
   variants: Variant[];

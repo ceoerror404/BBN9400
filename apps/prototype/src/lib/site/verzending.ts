@@ -6,6 +6,7 @@
  * van de markt België (Shopify › Settings › Markets). Wie de drempel wijzigt, wijzigt dus altijd
  * allebei: eerst de tarieven in Shopify, dan het veld hieronder.
  */
+import type { LeverKlasse } from "@/lib/catalog/types";
 
 /** Het land waarvoor de drempel geldt. De winkel verkoopt vandaag enkel in België. */
 export const GRATIS_VERZENDING_LAND = "BE";
@@ -31,10 +32,46 @@ export function nogVoorGratisVerzending(bestelwaarde: number, vanaf: number): nu
 
 const metCenten = new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" });
 const zonderCenten = new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
-const aaneen = (bedrag: string) => bedrag.replace(/\s/g, "");
 
-/** "€25,00": aaneengeschreven, zoals in de boodschap over gratis verzending. */
-export const bedragInZin = (euro: number) => aaneen(metCenten.format(euro));
+/** "€ 100" bij een rond bedrag, anders "€ 14,95". Voor bedragen in een zin. */
+export const bedragInZin = (euro: number) => (inCenten(euro) % 100 === 0 ? zonderCenten : metCenten).format(euro).replace(/\s/g, "\u00a0");
 
-/** "€100", of "€99,50" als de drempel geen rond bedrag is. */
-export const drempelInZin = (euro: number) => aaneen((inCenten(euro) % 100 === 0 ? zonderCenten : metCenten).format(euro));
+/* ---------------- leverkost ---------------- */
+
+/**
+ * De tarieven onder de drempel, in euro incl. btw: `licht` voor behang en tapijten, `zwaar` voor
+ * vinyl, vasttapijt, stof en al de rest. Ze moeten gelijk zijn aan "Levering aan huis" in Shopify
+ * (markt België). Aanpasbaar zonder code: zie lib/inhoud/verzending.ts.
+ */
+export type Levertarieven = { vanaf: number } & Record<LeverKlasse, number>;
+export const LEVERTARIEVEN: Levertarieven = { vanaf: GRATIS_VERZENDING_VANAF, licht: 14.95, zwaar: 50 };
+
+/** Wat de levering kost: 0 vanaf de drempel, anders het hoogste tarief in de mand, één keer. */
+export function leverkost(klassen: LeverKlasse[], bestelwaarde: number, t: Levertarieven): number {
+  if (klassen.length === 0 || nogVoorGratisVerzending(bestelwaarde, t.vanaf) === 0) return 0;
+  return Math.max(...klassen.map((k) => t[k]));
+}
+
+/**
+ * De leverregel bij een product. `bedrag` = wat de klant nu op het punt staat te bestellen; zonder
+ * bedrag (nog geen hoeveelheid of breedte gekozen) staat het tarief er met de drempel erbij.
+ */
+export function leverregel(klasse: LeverKlasse, bedrag: number | null, t: Levertarieven): { vet: string; rest: string } {
+  if (bedrag !== null && leverkost([klasse], bedrag, t) === 0) return { vet: "Levering in België: gratis", rest: " voor deze bestelling." };
+  return { vet: `Levering in België: ${bedragInZin(t[klasse])}`, rest: `, gratis vanaf ${bedragInZin(t.vanaf)}.` };
+}
+
+const SOORT_IN_ZIN: Record<string, string> = { Vinylvloer: "vinyl", Vasttapijt: "vasttapijt", Gordijnstof: "gordijnstof", Tapijttegel: "tapijttegels", Passement: "passement" };
+
+/**
+ * De leverkost in de mand. Zitten er producten van beide tarieven in, dan zegt `reden` waarom het
+ * hoogste geldt: "omdat er vinyl bij zit".
+ */
+export function leverkostMand(regels: { klasse: LeverKlasse; type?: string }[], bestelwaarde: number, t: Levertarieven): { bedrag: number; reden?: string } {
+  const bedrag = leverkost(regels.map((r) => r.klasse), bestelwaarde, t);
+  const gemengd = new Set(regels.map((r) => t[r.klasse])).size > 1;
+  if (bedrag === 0 || !gemengd) return { bedrag };
+  const zwaarste = regels.find((r) => t[r.klasse] === bedrag);
+  const soort = zwaarste?.type ? SOORT_IN_ZIN[zwaarste.type] : undefined;
+  return { bedrag, ...(soort ? { reden: `omdat er ${soort} bij zit` } : {}) };
+}

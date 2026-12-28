@@ -68,6 +68,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
+  async rewrites() {
+    // Browsers vragen dit adres ook zelf op, los van <link rel="icon"> (layout.tsx).
+    return [{ source: "/favicon.ico", destination: "/brand/mascotte.png" }];
+  },
   async redirects() {
     // Gewone pagina's van de oude WooCommerce-site (brunic.be, page-sitemap 20/10/2026).
     // Producten en categorieën: src/lib/site/oude-urls.ts.

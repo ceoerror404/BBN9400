@@ -40,6 +40,9 @@ function metDubbels(hoofd: Product, dubbels: Product[]): Product {
   };
 }
 
+/** "Verkrijgbaar in 2 kleuren." telt enkel de kleuren van één deel. De rest van de tekst blijft zoals ze is. */
+const zonderAantal = (tekst: string) => tekst.replace(/[^\S\n]*\bVerkrijgbaar in \d+ kleuren?\./g, "").trim();
+
 /** Eén product met de kleuren, beelden en categorieën van alle delen. */
 function voegSamen(hoofd: Product, rest: Product[]): Product {
   const alle = [hoofd, ...rest];
@@ -58,15 +61,21 @@ function voegSamen(hoofd: Product, rest: Product[]): Product {
   const lijnen = [...new Set(alle.map((p) => p.line).filter((l): l is string => Boolean(l)))];
   const datums = alle.map((p) => p.createdAt).sort();
   const wijzigingen = alle.map((p) => p.updatedAt).filter((d): d is string => Boolean(d)).sort();
+  // Rolbreedtes van alle delen samen; verschilt de rolmaat van een behang per deel, dan noemen we er geen.
+  const vloer = alle.flatMap((p) => (p.rol?.soort === "vloer" ? p.rol.breedtes : []));
+  const zelfdeRol = alle.every((p) => JSON.stringify(p.rol) === JSON.stringify(hoofd.rol));
+  const rol = hoofd.rol?.soort === "vloer" ? { ...hoofd.rol, breedtes: [...new Set(vloer)].sort((a, b) => a - b) } : hoofd.rol && !zelfdeRol ? { soort: "behang" as const } : hoofd.rol;
   return {
     ...metDubbels(hoofd, rest),
+    leverklasse: alle.some((p) => p.leverklasse === "zwaar") ? "zwaar" : "licht",
+    ...(rol ? { rol } : {}),
     line: lijnen.length ? lijnen.join(" / ") : undefined,
     // Elk deel is al gesorteerd, de som nog niet: anders staat de rolfoto van deel 1 voor de productfoto van deel 2.
     images: [...images].sort((a, b) => fotoRang(a) - fotoRang(b)),
     options,
     // Een variant van een opgegaan product onthoudt bij welk product ze in de winkel hoort (metingen).
     variants: [...hoofd.variants, ...rest.flatMap((p) => p.variants.map((v) => ({ ...v, bronProductId: v.bronProductId ?? p.id })))],
-    description: hoofd.description || rest.find((p) => p.description)?.description || "",
+    description: zonderAantal(hoofd.description || rest.find((p) => p.description)?.description || ""),
     facets,
     badges: [...new Set(alle.flatMap((p) => p.badges))],
     createdAt: datums[0],

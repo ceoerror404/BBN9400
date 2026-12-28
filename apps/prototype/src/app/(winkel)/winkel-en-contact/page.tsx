@@ -1,172 +1,132 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FAQ } from "@/data/content";
-import { SITE } from "@/lib/site/config";
+import { Fragment } from "react";
+import { VAAK_GEVRAAGD } from "@/data/content";
+import { levertarieven } from "@/lib/inhoud/verzending";
 import { routes } from "@/lib/routes";
-import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { Accordion } from "@/components/ui/accordion";
-import { Icon, type IconName } from "@/components/ui/icon";
-import { Suspense } from "react";
-import { LeadForm } from "@/components/content/lead-form";
-import { JsonLd } from "@/components/seo/json-ld";
+import { SITE } from "@/lib/site/config";
+import { STAAL_BELLEN } from "@/lib/site/teksten";
 import { localBusinessJsonLd } from "@/lib/site/seo";
+import { Accordion } from "@/components/ui/accordion";
+import { Breadcrumbs } from "@/components/ui/breadcrumbs";
+import { Icon } from "@/components/ui/icon";
+import { PaginaTitel } from "@/components/ui/pagina-titel";
+import { VraagForm } from "@/components/content/lead-form";
+import { leverkostZin } from "@/components/content/levering";
+import { MetTelefoon } from "@/components/content/met-telefoon";
+import { JsonLd } from "@/components/seo/json-ld";
 
 export const metadata: Metadata = {
-  title: "Winkel & contact",
-  description: `Bezoek Brunic in Ninove (${SITE.address.street}) of neem contact op: ${SITE.phone.display}, ${SITE.email}. ${SITE.hoursShort}.`,
+  title: "Winkel, openingsuren en contact",
+  description: `${SITE.address.street}, ${SITE.address.postalCode} ${SITE.address.city}. Open van maandag tot zaterdag, 9 tot 18 uur. Bel ${SITE.phone.display} of mail ${SITE.email}. Breng uw maten en een foto mee.`,
   alternates: { canonical: routes.store() },
 };
 
-function ContactLink({ href, icon, label, external = false }: { href: string; icon: IconName; label: string; external?: boolean }) {
-  return (
-    <a
-      href={href}
-      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-1 text-[14px] hover:bg-mist"
-    >
-      <span className="flex items-center gap-3">
-        <Icon name={icon} size={20} /> {label}
-      </span>
-      <Icon name="arrowRight" size={18} />
-    </a>
-  );
-}
+const link = "font-medium text-ink underline underline-offset-2";
 
-export default function StorePage() {
+export default async function StorePage() {
+  const vragen: typeof VAAK_GEVRAAGD = [{ q: "Wat kost de levering?", a: leverkostZin(await levertarieven()), link: { info: "levering", label: "Alle leverkosten" } }, ...VAAK_GEVRAAGD];
+
   return (
-    <div className="shell">
+    <div className="shell-inset">
       <JsonLd data={localBusinessJsonLd()} />
       <Breadcrumbs items={[{ label: "Winkel & contact" }]} />
-      <div className="mx-auto max-w-[1040px]">
-        {/* Banner (referentie: "Besoin d'aide ?") */}
-        <section id="hulp" aria-labelledby="hulp-titel" className="relative mt-2 overflow-hidden rounded-[6px] bg-[linear-gradient(100deg,#e21f1d_0%,#ef3b33_45%,#f7696f_100%)] text-white">
-          <div className="relative z-10 px-8 py-10 md:px-14 md:py-14">
-            <h1 id="hulp-titel" className="font-display text-[40px] font-semibold leading-tight [font-variation-settings:'SOFT'_100,'WONK'_0] md:text-[56px]">
-              Hulp nodig?
-            </h1>
-            <p className="mt-2 text-lg">Vind het antwoord op uw vragen</p>
+      <PaginaTitel>Winkel & contact</PaginaTitel>
+
+      <div className="mt-3 grid gap-x-12 gap-y-8 lg:grid-cols-2">
+        <section aria-label="Adres en openingsuren">
+          <p className="text-lg leading-relaxed lg:text-xl lg:leading-relaxed">
+            <strong className="block font-semibold">{SITE.hoursLang}</strong>
+            {SITE.address.street}, {SITE.address.postalCode} {SITE.address.city}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <a href={SITE.phone.href} className="btn btn-primary">
+              Bel {SITE.phone.display}
+            </a>
+            <a href={SITE.mapsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-outline">
+              Route<span className="sr-only"> naar de winkel, opent Google Maps</span>
+            </a>
           </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/mascotte.png" alt="" className="absolute bottom-0 right-10 hidden h-full w-auto py-1 md:block" />
+          <div className="mt-5 rounded-[var(--radius-tile)] bg-mist p-5 md:px-6">
+            <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-6 gap-y-2 text-base max-[22.4rem]:grid-cols-1 max-[22.4rem]:gap-y-0 max-[22.4rem]:[&_dd]:mb-2">
+              {SITE.hours.map((h) => (
+                <Fragment key={h.days}>
+                  <dt className="text-ink-60">{h.days}</dt>
+                  <dd>{h.time}</dd>
+                </Fragment>
+              ))}
+              <dt className="text-ink-60">E-mail</dt>
+              <dd className="[overflow-wrap:anywhere]">
+                <a href={`mailto:${SITE.email}`} className="underline underline-offset-2">
+                  {SITE.email}
+                </a>
+              </dd>
+            </dl>
+            <p className="mt-3 text-klein text-ink-60">Tijdens verlofperiodes kunnen de openingsuren afwijken.</p>
+            <p className="mt-3 text-base">In de winkel bekijkt u gordijnstoffen, behang, vasttapijt, vloerkleden en raamdecoratie.</p>
+          </div>
         </section>
 
-        <section aria-labelledby="faq-titel" className="mt-10">
-          <h2 id="faq-titel" className="text-lg font-semibold">
-            Meest gestelde vragen
+        <section aria-labelledby="meebrengen" className="self-start rounded-[var(--radius-tile)] bg-sand p-5 md:p-7">
+          <h2 id="meebrengen" className="titel-klein">
+            Breng dit mee
           </h2>
-          <div className="mt-3">
-            {FAQ.map((f) => (
+          <ul role="list" className="mt-3 space-y-2 text-base">
+            {["Uw maten", "Een foto van de kamer"].map((x) => (
+              <li key={x} className="flex items-center gap-2.5">
+                <Icon name="check" size={20} className="shrink-0" /> {x}
+              </li>
+            ))}
+            <li className="flex items-center gap-2.5">
+              <Icon name="check" size={20} className="shrink-0" />
+              <span>
+                Uw{" "}
+                <Link href={routes.wishlist()} className={link}>
+                  verlanglijst
+                </Link>
+              </span>
+            </li>
+          </ul>
+          <p className="mt-4 text-base">
+            <MetTelefoon tekst={STAAL_BELLEN} />
+          </p>
+          <p className="mt-4 text-base">
+            Hebt u nog geen maten? Wij kunnen ze bij u thuis komen nemen.{" "}
+            <Link href={routes.measurement()} className={link}>
+              Opmeting aanvragen
+            </Link>
+          </p>
+        </section>
+      </div>
+
+      <div className="sectie grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-2">
+        <div id="formulier">
+          <VraagForm titelId="formulier-titel" />
+        </div>
+        <section id="hulp" aria-labelledby="faq-titel">
+          <h2 id="faq-titel" className="titel-sectie">
+            Vaak gevraagd
+          </h2>
+          <div className="mt-2">
+            {vragen.map((f) => (
               <Accordion key={f.q} title={f.q} variant="line">
-                <p>{f.a}</p>
+                <p>
+                  <MetTelefoon tekst={f.a} />
+                </p>
+                {f.link && (
+                  <p className="mt-2">
+                    <Link href={routes.info(f.link.info)} className={link}>
+                      {f.link.label}
+                    </Link>
+                  </p>
+                )}
               </Accordion>
             ))}
           </div>
-          <Link href={routes.info("veelgestelde-vragen")} className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-medium underline underline-offset-2">
+          <Link href={routes.info("veelgestelde-vragen")} className="mt-3 inline-flex min-h-11 items-center gap-1.5 text-klein font-medium underline underline-offset-2">
             Alle veelgestelde vragen <Icon name="arrowRight" size={16} />
           </Link>
         </section>
-
-        <section aria-labelledby="contact-titel" className="mt-12">
-          <h2 id="contact-titel" className="text-lg font-semibold">
-            Contacteer ons
-          </h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <div className="rounded-[var(--radius-tile)] border border-line p-5 shadow-[0_2px_12px_-6px_rgb(19_12_12/0.12)]">
-              <p className="font-semibold">Advies over producten of maatwerk?</p>
-              <p className="mt-1 text-[14px] text-ink-80">Onze adviseurs helpen u graag, in de winkel of telefonisch.</p>
-              <p className="mt-2 text-[13px] text-ink-60">{SITE.hoursShort}</p>
-              <div className="mt-4">
-                <ContactLink href={SITE.phone.href} icon="phone" label={`Bellen: ${SITE.phone.display}`} />
-                <ContactLink href={SITE.mapsUrl} icon="pin" label="Route naar de winkel" external />
-              </div>
-            </div>
-            <div className="rounded-[var(--radius-tile)] border border-line p-5 shadow-[0_2px_12px_-6px_rgb(19_12_12/0.12)]">
-              <p className="font-semibold">Vragen over een bestelling?</p>
-              <p className="mt-1 text-[14px] text-ink-80">Wij volgen uw bestelling of afspraak graag voor u op.</p>
-              <p className="mt-2 text-[13px] text-ink-60">{SITE.hoursShort}</p>
-              <div className="mt-4">
-                <ContactLink href={`mailto:${SITE.email}`} icon="mail" label={`E-mail: ${SITE.email}`} />
-                <ContactLink href="#formulier" icon="chat" label="Contactformulier" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section aria-labelledby="winkel-titel" className="mt-12 grid gap-6 rounded-[var(--radius-tile)] bg-sand p-5 md:grid-cols-2 md:p-8">
-          <div>
-            <h2 id="winkel-titel" className="font-display text-[28px] leading-tight">
-              Onze winkel in {SITE.address.city}
-            </h2>
-            <address className="mt-4 space-y-1 text-[15px] not-italic">
-              <p className="font-medium">{SITE.legalName}</p>
-              <p>{SITE.address.street}</p>
-              <p>
-                {SITE.address.postalCode} {SITE.address.city}
-              </p>
-            </address>
-            <h3 className="mt-6 font-semibold">Openingsuren</h3>
-            <dl className="mt-2 space-y-1 text-[15px]">
-              {SITE.hours.map((h) => (
-                <div key={h.days} className="flex justify-between gap-4 border-b border-line-strong/20 py-1.5">
-                  <dt>{h.days}</dt>
-                  <dd className="font-medium">{h.time}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="mt-3 text-[13px] text-ink-60">Op feestdagen en tijdens verlofperiodes kunnen de openingsuren afwijken.</p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <a href={SITE.mapsUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-                <Icon name="pin" size={20} /> Route plannen
-              </a>
-              <Link href={routes.measurement()} className="btn btn-outline">
-                Opmeting aanvragen
-              </Link>
-            </div>
-          </div>
-          <div className="flex flex-col justify-between gap-6 rounded-[var(--radius-tile)] bg-white p-6">
-            <div>
-              <p className="font-display text-[24px] leading-tight">Zo vindt u ons</p>
-              <p className="mt-3 text-[15px] leading-relaxed text-ink-80">
-                U vindt onze winkel aan de Ring-West in {SITE.address.city}. Kom gerust binnen om stoffen te voelen, stalenboeken door te bladeren of uw
-                verlanglijst te overlopen met een van onze adviseurs.
-              </p>
-            </div>
-            <a href={SITE.mapsUrl} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-3 rounded-[var(--radius-field)] border border-line px-4 py-3 text-[14px] font-medium hover:border-ink">
-              <span className="flex items-center gap-3">
-                <Icon name="pin" size={20} /> Open in Google Maps
-              </span>
-              <Icon name="arrowRight" size={18} />
-            </a>
-          </div>
-        </section>
-
-        <div id="formulier" className="mt-12">
-          <Suspense>
-            <LeadForm
-              title="Stel uw vraag"
-              titelMetProducten="Vraag uw offerte aan"
-              intro="Stuur ons een bericht; we antwoorden nog dezelfde dag."
-              soort="contact"
-              productContext
-              bevestiging="We antwoorden nog dezelfde dag."
-              allowPhotos
-              fields={[
-                { name: "voornaam", label: "Voornaam", required: true, autoComplete: "given-name", half: true },
-                { name: "naam", label: "Naam", required: true, autoComplete: "family-name", half: true },
-                { name: "email", label: "E-mail", type: "email", required: true, autoComplete: "email", half: true },
-                { name: "telefoon", label: "Telefoon (optioneel)", type: "tel", autoComplete: "tel", half: true },
-                {
-                  name: "onderwerp",
-                  label: "Onderwerp",
-                  type: "select",
-                  required: true,
-                  options: ["Productadvies", "Offerte", "Opmeting of plaatsing", "Mijn bestelling", "Projecten (horeca, zorg)", "Andere vraag"],
-                },
-                { name: "bericht", label: "Uw bericht", type: "textarea", required: true, placeholder: "Beschrijf uw vraag" },
-              ]}
-            />
-          </Suspense>
-        </div>
       </div>
     </div>
   );

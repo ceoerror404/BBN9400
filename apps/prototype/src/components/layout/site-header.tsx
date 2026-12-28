@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MenuNode } from "@/lib/catalog/menu";
-import type { NavItem } from "@/lib/site/navigation";
+import { AFDELINGEN_IN_BALK, DIENSTEN_NAV } from "@/lib/site/navigation";
 import { routes } from "@/lib/routes";
 import { naarCssPx } from "@/lib/site/zoom";
 import { Icon } from "@/components/ui/icon";
@@ -19,16 +19,17 @@ import { Logo } from "./logo";
 const BOVENAAN_PX = 40;
 
 /**
- * Header zoals de referentie: servicebalk · logo + groot zoekveld + winkeliconen ·
- * navigatierij met "Catalogus"-knop (megamenu). Blijft bovenaan kleven. Desktop: alles blijft
- * altijd staan, ook de navigatierij. Mobiel/tablet: servicebalk en logorij blijven staan; het
- * zoekveld klapt weg bij naar beneden scrollen en komt terug bij omhoog scrollen.
+ * Servicebalk · logo + groot zoekveld + winkeliconen · navigatierij met "Catalogus"-knop (megamenu)
+ * en de afdelingen. De servicebalk scrolt weg, de rest blijft bovenaan kleven. Desktop: de
+ * navigatierij blijft altijd staan. Mobiel/tablet: de logorij blijft staan; het zoekveld klapt weg
+ * bij naar beneden scrollen en komt terug bij omhoog scrollen.
  */
-export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) {
+export function SiteHeader({ menu, metAanbiedingen }: { menu: MenuNode[]; metAanbiedingen: boolean }) {
   const pathname = usePathname();
   const [megaOpen, setMegaOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [zoekOpen, setZoekOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const catalogBtn = useRef<HTMLButtonElement>(null);
 
@@ -67,7 +68,7 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // --header-h: volle hoogte als CSS-variabele (B10/B21). Verandert nooit bij scrollen, dus
+  // --header-h: hoogte van het klevende deel, dus zonder de servicebalk (B10/B21). Verandert nooit bij scrollen, dus
   // kleverige elementen (filterbalk, productkolom) en de inhoud verspringen niet.
   useEffect(() => {
     const header = headerRef.current;
@@ -81,7 +82,7 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
     return () => ro.disconnect();
   }, []);
 
-  // Megamenu: sluiten bij klik buiten de header of Escape.
+  // Megamenu: sluiten bij klik buiten de header, bij Escape, en als de focus het menu verlaat (Tab).
   useEffect(() => {
     if (!megaOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -93,20 +94,36 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
         catalogBtn.current?.focus({ preventScroll: true });
       }
     };
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof Element && !catalogBtn.current?.parentElement?.contains(e.target)) setMegaOpen(false);
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    document.addEventListener("focusin", onFocus);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocus);
     };
   }, [megaOpen]);
 
-  const isActive = (href: string) =>
-    href === routes.catalog() ? pathname.startsWith("/catalogus") || pathname.startsWith("/product") : pathname.startsWith(href);
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const navLink = ({ label, href }: { label: string; href: string }) => (
+    <li key={href}>
+      <Link
+        href={href}
+        aria-current={pathname === href ? "page" : isActive(href) ? "true" : undefined}
+        className={`flex h-11 items-center whitespace-nowrap rounded-[var(--radius-pill)] px-1.5 text-klein font-medium transition-colors hover:bg-mist min-[1180px]:px-2.5 xl:px-3 ${isActive(href) ? "bg-mist" : ""}`}
+      >
+        {label}
+      </Link>
+    </li>
+  );
+  const streepje = <li aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-line-strong/40 min-[1180px]:mx-2.5" />;
 
-  // Ingeklapt (enkel mobiel/tablet) = enkel servicebalk en logorij zichtbaar.
-  // Met het megamenu open blijft alles staan.
-  const ingeklapt = collapsed && !megaOpen;
+  // Ingeklapt (enkel mobiel/tablet) = enkel de logorij zichtbaar.
+  // Met het megamenu of de zoeksuggesties open blijft alles staan.
+  const ingeklapt = collapsed && !megaOpen && !zoekOpen;
   useEffect(() => {
     document.documentElement.toggleAttribute("data-header-ingeklapt", ingeklapt);
   }, [ingeklapt]);
@@ -117,24 +134,25 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
   // het lege stuk eronder laat klikken door (pointer-events-none) naar de pagina.
   const verborgen = ingeklapt ? "invisible -translate-y-full" : "pointer-events-auto";
   return (
+    <>
+    <a href="#inhoud" className="sr-only-focusable absolute left-4 top-2 z-[60] rounded-full bg-ink px-4 py-2 text-white">
+      Naar de inhoud
+    </a>
+    {/* Buiten de header, zodat ze wegscrolt. */}
+    <ServiceBar />
     <header ref={headerRef} className="pointer-events-none sticky top-0 z-50">
-      <a href="#inhoud" className="sr-only-focusable pointer-events-auto absolute left-4 top-2 z-[60] rounded-full bg-ink px-4 py-2 text-white">
-        Naar de inhoud
-      </a>
       {/* Witte achtergrond achter de rijen: bij schermschaal 125%/150% vallen er anders
           halve-pixelnaden tussen de rijen waar de pagina doorschemert. Mobiel enkel achter de
           vaste rijen, want het stuk onder een ingeklapt zoekveld moet doorzichtig blijven. */}
       <div className="lg:bg-white">
         <div className="pointer-events-auto bg-white">
-          <ServiceBar />
-
           {/* Rij 1: logo · zoeken · iconen — blijft altijd zichtbaar */}
           <div className={`relative z-20 bg-white ${ingeklapt ? "shadow-[0_1px_0_var(--color-line)] lg:shadow-none" : ""}`}>
             <div className="shell flex h-[64px] items-center gap-2 lg:h-[76px] lg:gap-6">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                className="-ml-1 flex min-h-11 min-w-11 flex-col items-center justify-center rounded-lg text-[11px] leading-none lg:hidden"
+                className="-ml-1 flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-[var(--radius-field)] text-[min(var(--klein),5vw)] leading-none lg:hidden"
                 aria-label="Menu openen"
                 aria-expanded={mobileOpen}
               >
@@ -144,9 +162,7 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
                 </span>
               </button>
               <Logo />
-              <Suspense fallback={<div className="hidden h-[46px] flex-1 lg:block" />}>
-                <SearchBox className="hidden max-w-[660px] flex-1 lg:block" />
-              </Suspense>
+              <SearchBox uitsprong className="hidden max-w-[660px] flex-1 lg:block" />
               <div className="ml-auto">
                 <HeaderActions />
               </div>
@@ -160,59 +176,39 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
           inert={ingeklapt || undefined}
         >
           <div className="shell">
-            <Suspense fallback={<div className="h-[58px]" />}>
-              <SearchBox className="pb-3" />
-            </Suspense>
+            {/* Ruimte boven én onder het veld: de logorij erboven sneed anders de focusrand af. */}
+            <SearchBox className="py-1.5" onPaneel={setZoekOpen} />
           </div>
         </div>
 
         {/* Rij 3 (desktop): hoofdnavigatie — blijft altijd zichtbaar */}
         <div className="pointer-events-auto relative z-10 hidden bg-white lg:block">
           <nav aria-label="Hoofdnavigatie" className="shell">
-            <div className="flex h-[64px] items-center justify-between gap-4">
-              <ul className="flex items-center gap-1" role="list">
-                {nav.filter((item) => !item.enkelMobiel).map((item) =>
-                  item.mega ? (
-                    <li key={item.key} className="flex items-center">
-                      <button
-                        ref={catalogBtn}
-                        type="button"
-                        onClick={() => setMegaOpen((o) => !o)}
-                        aria-expanded={megaOpen}
-                        aria-controls="megamenu"
-                        className={`flex h-11 items-center gap-2 rounded-[var(--radius-pill)] px-3 text-[14px] font-medium text-ink-80 transition-colors hover:bg-mist ${
-                          megaOpen || isActive(item.href) ? "bg-mist text-ink" : ""
-                        }`}
-                      >
-                        <Icon name={megaOpen ? "close" : "menu"} size={20} />
-                        {item.label}
-                      </button>
-                      <span aria-hidden="true" className="ml-3 mr-2 h-8 w-px bg-line-strong/30" />
-                      {/* In de DOM direct na de knop: Tab gaat meteen het menu in. */}
-                      {megaOpen && <MegaMenu menu={menu} onNavigate={() => setMegaOpen(false)} metAanbiedingen={nav.some((n) => n.key === "aanbiedingen")} />}
-                    </li>
-                  ) : (
-                    <li key={item.key}>
-                      <Link
-                        href={item.href}
-                        aria-current={isActive(item.href) ? "page" : undefined}
-                        className={`flex h-11 items-center whitespace-nowrap rounded-[var(--radius-pill)] px-2.5 text-[14px] font-medium transition-colors hover:bg-mist xl:px-4 ${
-                          isActive(item.href) ? "bg-mist text-ink" : "text-ink-80"
-                        } ${item.accent === "offer" ? "!text-brand-dark" : ""}`}
-                      >
-                        {item.label}
-                      </Link>
-                    </li>
-                  ),
-                )}
+            <div className="flex min-h-[60px] items-center justify-between gap-2">
+              {/* Bij sterk vergrote tekst gaat de rij over twee regels in plaats van uit beeld. */}
+              <ul className="flex flex-wrap items-center" role="list">
+                <li>
+                  <button
+                    ref={catalogBtn}
+                    type="button"
+                    onClick={() => setMegaOpen((o) => !o)}
+                    aria-expanded={megaOpen}
+                    aria-controls="megamenu"
+                    className="flex h-11 items-center gap-1.5 rounded-[var(--radius-pill)] bg-sand px-3 text-klein font-semibold transition-colors hover:bg-sand-2 xl:gap-2 xl:px-4"
+                  >
+                    <Icon name={megaOpen ? "close" : "menu"} size={18} />
+                    Catalogus
+                  </button>
+                  {/* In de DOM direct na de knop: Tab gaat meteen het menu in. */}
+                  {megaOpen && <MegaMenu menu={menu} onNavigate={() => setMegaOpen(false)} metAanbiedingen={metAanbiedingen} />}
+                </li>
+                {streepje}
+                {menu.slice(0, AFDELINGEN_IN_BALK).map((m) => navLink({ label: m.name, href: m.href }))}
+                {streepje}
+                {DIENSTEN_NAV.map(navLink)}
               </ul>
-              <Link
-                href={routes.measurement()}
-                aria-label="Opmeting aanvragen"
-                className="btn btn-outline h-12 shrink-0 rounded-[var(--radius-field)] px-3 text-[14px] xl:px-4"
-              >
-                <Icon name="ruler" size={20} />
-                <span className="hidden xl:inline">Opmeting aanvragen</span>
+              <Link href={routes.measurement()} className="btn btn-outline btn-sm px-3 font-semibold xl:px-4">
+                Gratis opmeting
               </Link>
             </div>
           </nav>
@@ -221,8 +217,9 @@ export function SiteHeader({ menu, nav }: { menu: MenuNode[]; nav: NavItem[] }) 
       </div>
 
       <div className="pointer-events-auto">
-        <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} menu={menu} nav={nav} />
+        <MobileMenu open={mobileOpen} onClose={() => setMobileOpen(false)} menu={menu} metAanbiedingen={metAanbiedingen} />
       </div>
     </header>
+    </>
   );
 }

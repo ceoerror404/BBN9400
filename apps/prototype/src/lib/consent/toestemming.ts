@@ -95,7 +95,7 @@ export async function bewaarKeuze(keuze: Keuze): Promise<void> {
     eersteKeuze?.();
     eersteKeuze = null;
   } catch {
-    zet({ bezig: false, fout: "Uw keuze kon niet worden bewaard. Probeer het opnieuw; tot dan plaatsen wij geen statistische cookies." });
+    zet({ bezig: false, fout: "Uw keuze is niet bewaard. Probeer het opnieuw." });
   }
 }
 

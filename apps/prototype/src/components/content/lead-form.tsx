@@ -1,328 +1,472 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { verstuurAanvraag } from "@/lib/leads/actions";
-import { MARKETING_CONSENT_TEKST, SERVICE_CONSENT_TEKST } from "@/lib/leads/consent";
+import { MARKETING_CONSENT_TEKST, NIEUWSBRIEF_AAN, SERVICE_CONSENT_TEKST } from "@/lib/leads/consent";
+import {
+  controleer,
+  isWaarvoor,
+  KENMERKVELD,
+  MAATGROEPEN,
+  maatgroepen,
+  maatVeld,
+  matenInWoorden,
+  startLabel,
+  STARTKEUZES,
+  WAARVOOR,
+  waarvoorVanType,
+  type StartSoort,
+  type Velden,
+  type WaarvoorId,
+} from "@/lib/leads/regels";
 import type { FormState, LeadSoort } from "@/lib/leads/types";
-import { useWishlist } from "@/lib/store/stores";
-import { useProducts, useProductsBySlug, type LiteProduct } from "@/lib/store/use-products";
+import { verstuurFormulier } from "@/lib/leads/versturen";
 import { routes } from "@/lib/routes";
 import { SITE } from "@/lib/site/config";
-import { Icon } from "@/components/ui/icon";
-import { ImageSlot } from "@/components/ui/image-slot";
-
-export type FormField = {
-  name: "voornaam" | "naam" | "email" | "telefoon" | "postcode" | "onderwerp" | "bericht";
-  label: string;
-  type?: "text" | "email" | "tel" | "textarea" | "select" | "postcode";
-  required?: boolean;
-  options?: string[];
-  placeholder?: string;
-  autoComplete?: string;
-  half?: boolean;
-};
-
-const MAX_FOTOS = 5;
-/** BE/LU (4 cijfers), NL (4 cijfers + 2 letters) of FR/DE (5 cijfers). */
-const POSTCODE = /^(\d{4}(\s?[A-Za-z]{2})?|\d{5})$/;
-
-/** Foto verkleinen in de browser (max. 1600 px, JPEG): houdt de verzending onder de limiet van de server. */
-async function verklein(file: File): Promise<File> {
-  try {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const schaal = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bmp.width * schaal);
-    canvas.height = Math.round(bmp.height * schaal);
-    canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.82));
-    return blob ? new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" }) : file;
-  } catch {
-    return file; // formaat dat de browser niet kan lezen (bv. HEIC in Chrome): origineel meesturen
-  }
-}
+import { ZELFDE_DAG } from "@/lib/site/teksten";
+import { AdresLezer, gekozenSoort, ProductChips, productNaam, useGekozenProducten, type GekozenProduct } from "./aanvraag-producten";
+import { ChipKeuze, FotoVeld, fotosVoorVerzending, Lokveld, naarVeld, useGeladen, Veld, Verplicht, Vinkje, type Foto } from "./formulier-velden";
 
 /**
- * Aanvraag- en contactformulier. Valideert in de browser (snelle feedback) én op de server
- * (lib/leads/actions.ts), en bewaart de aanvraag als klantfiche in Brunics Shopify.
+ * De twee formulieren van de site. Allebei valideren ze in de browser én op de server met dezelfde
+ * regels (lib/leads/regels.ts) en komt de aanvraag als klantfiche in Brunics Shopify terecht
+ * (lib/leads/actions.ts).
  *
- * Met `productContext` leest het formulier ?product=…&variant=… of ?verlanglijst=1 uit de
- * URL en stuurt die producten mee — zo sluit "Offerte aanvragen" op een productpagina of
- * de verlanglijst rechtstreeks aan op dit formulier.
+ * - `AanvraagForm`: opmeting, offerte of advies. Eerst het project, dan wie u bent. Een opmeting
+ *   blijft een opmeting, ook als er producten meekomen uit de URL.
+ * - `VraagForm`: het korte formulier op de winkelpagina.
+ *
+ * Bij een fout blijft alles staan: de velden houden hun waarde en de foto's zitten in de state.
  */
-export function LeadForm({
-  title,
-  intro,
-  fields,
-  soort,
-  submitLabel = "Versturen",
-  allowPhotos = false,
-  productContext = false,
-  titelMetProducten,
-  bevestiging,
-}: {
-  title: string;
-  intro?: string;
-  fields: FormField[];
-  soort: LeadSoort;
-  submitLabel?: string;
-  allowPhotos?: boolean;
-  productContext?: boolean;
-  /** Titel wanneer er producten uit de URL of verlanglijst meekomen (bv. "Vraag uw offerte aan"). */
-  titelMetProducten?: string;
-  bevestiging?: string;
-}) {
-  const id = useId();
+
+type Samenvatting = [label: string, waarde: string][];
+type FotoVerlies = FormState["fotos"];
+type Verstuurd = { regels: Samenvatting; fotos: FotoVerlies };
+
+const KIJK_NA = "Er klopt nog iets niet. Kijk de aangeduide velden na.";
+
+const tekst = (data: FormData, veld: string) => String(data.get(veld) ?? "").trim();
+
+/** Nakijken, versturen, fouten bijhouden: gelijk voor beide formulieren. */
+function useVersturen() {
   const pathname = usePathname();
-  const [state, formAction, pending] = useActionState<FormState, FormData>(verstuurAanvraag, { status: "leeg" });
-  const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
-  const [fotos, setFotos] = useState<File[]>([]);
-  const [start] = useState(() => Date.now());
-  const statusRef = useRef<HTMLDivElement>(null);
-  const errors = { ...(state.velden ?? {}), ...clientErrors };
-  const producten = useProductContext(productContext);
-  // Met producten erbij is het een offerteaanvraag (ook op de opmetingspagina).
-  const effectief: LeadSoort = producten.length > 0 ? "offerte" : soort;
-  // Bij een productofferte (B24): geen keuze "Waarvoor?" (het product zegt het al) en de
-  // postcode is optioneel — die is enkel nodig om een opmeting aan huis te plannen.
-  const velden = producten.length > 0 ? fields.filter((f) => f.name !== "onderwerp").map((f) => (f.name === "postcode" ? { ...f, required: false } : f)) : fields;
+  const geladen = useGeladen();
+  const [geopend] = useState(() => performance.now());
+  const kenmerk = useRef(""); // vast vanaf de eerste poging
+  const [bezig, setBezig] = useState(false);
+  const [fouten, setFouten] = useState<Record<string, string>>({});
+  const [melding, setMelding] = useState("");
+  const [poging, setPoging] = useState(0);
+  const [verstuurd, setVerstuurd] = useState<Verstuurd | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const meldingRef = useRef<HTMLParagraphElement>(null);
 
+  // Na een mislukte poging naar het eerste veld met een fout, in de volgorde van het scherm. Klopt elk
+  // veld, dan naar de melding: de verzendknop stond even uit en verloor zo de focus.
   useEffect(() => {
-    if (state.status === "ok") statusRef.current?.focus();
-  }, [state.status]);
+    if (poging === 0) return;
+    const veld = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? meldingRef.current;
+    if (veld) naarVeld(veld);
+  }, [poging]);
 
-  const validate = (data: FormData) => {
-    const e: Record<string, string> = {};
-    for (const f of velden) {
-      const v = String(data.get(f.name) ?? "").trim();
-      if (f.required && !v) e[f.name] = `${f.label} is verplicht.`;
-      else if (v && f.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) e[f.name] = "Vul een geldig e-mailadres in.";
-      else if (v && f.type === "tel" && !/^[+0-9 ()/.-]{8,}$/.test(v)) e[f.name] = "Vul een geldig telefoonnummer in.";
-      else if (v && f.type === "postcode" && !POSTCODE.test(v)) e[f.name] = "Vul een geldige postcode in (bv. 9400).";
-    }
-    if (data.get("consent") !== "on") e.consent = "We hebben uw akkoord nodig om u te mogen contacteren.";
-    return e;
+  const weiger = (nieuw: Record<string, string>, tekstje = KIJK_NA) => {
+    setFouten(nieuw);
+    setMelding(tekstje);
+    setPoging((n) => n + 1);
   };
 
-  if (state.status === "ok") {
-    return (
-      <section aria-labelledby={`${id}-titel`} className="rounded-[var(--radius-tile)] border border-line p-5 md:p-8">
-        <div ref={statusRef} tabIndex={-1} role="status" className="outline-none">
-          <p id={`${id}-titel`} className="flex items-center gap-2 font-display text-[28px] leading-tight">
-            <Icon name="check" size={28} /> Bedankt, uw aanvraag is goed ontvangen
-          </p>
-          <p className="mt-3 text-[15px] text-ink-80">
-            {bevestiging ?? "Wij nemen nog dezelfde dag contact met u op."} Dringend? Bel ons op{" "}
-            <a href={SITE.phone.href} className="font-medium underline">
-              {SITE.phone.display}
-            </a>{" "}
-            ({SITE.hoursShort}).
-          </p>
-          <Link href={routes.catalog()} className="btn btn-outline btn-sm mt-5">
-            Verder rondkijken
-          </Link>
-        </div>
-      </section>
-    );
+  async function verstuur(e: FormEvent<HTMLFormElement>, o: { velden: (data: FormData) => Velden; producten: GekozenProduct[]; fotos: Foto[]; samenvatting: (data: FormData, verlies: FotoVerlies) => Samenvatting }) {
+    e.preventDefault();
+    if (bezig) return;
+    const data = new FormData(e.currentTarget);
+    const velden = o.velden(data);
+    const fout = controleer(velden);
+    if (Object.keys(fout).length > 0) return weiger(fout);
+
+    setFouten({});
+    setMelding("");
+    setBezig(true);
+    try {
+      const fotos = await fotosVoorVerzending(o.fotos);
+      if ("fout" in fotos) return weiger({ fotos: fotos.fout });
+      data.set("soort", velden.soort);
+      data.set("_bron", pathname);
+      data.set(KENMERKVELD, (kenmerk.current ||= Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("")));
+      for (const g of o.producten) data.append("product", g.waarde);
+      for (const f of fotos.bestanden) data.append("fotos", f, f.name);
+      const antwoord = await verstuurFormulier(verstuurAanvraag, data, geopend);
+      if (antwoord.status === "ok") setVerstuurd({ regels: o.samenvatting(data, antwoord.fotos), fotos: antwoord.fotos });
+      else weiger(antwoord.velden ?? {}, antwoord.message);
+    } finally {
+      setBezig(false);
+    }
   }
 
+  /** Een fout verdwijnt zodra de klant dat veld aanpast. */
+  const wisFout = (veld: string) => setFouten((f) => (veld in f ? Object.fromEntries(Object.entries(f).filter(([k]) => k !== veld)) : f));
+
+  return { formRef, meldingRef, geladen, bezig, fouten, melding, verstuurd, verstuur, wisFout };
+}
+
+/** "maar de foto’s niet", "maar de foto niet" of "maar 2 van de 3 foto’s niet". */
+function fotosNietAangekomen({ verstuurd, aangekomen }: NonNullable<FotoVerlies>): string {
+  if (aangekomen > 0) return `${verstuurd - aangekomen} van de ${verstuurd} foto’s niet`;
+  return verstuurd === 1 ? "de foto niet" : "de foto’s niet";
+}
+
+/** `wat`: "aanvraag" of "vraag". */
+function Bedankt({ wat, verstuurd: { regels, fotos } }: { wat: string; verstuurd: Verstuurd }) {
+  const id = useId();
+  const kop = useRef<HTMLHeadingElement>(null);
+  useEffect(() => kop.current?.focus(), []);
   return (
-    <section aria-labelledby={`${id}-titel`} className="rounded-[var(--radius-tile)] border border-line p-5 md:p-8">
-      <h2 id={`${id}-titel`} className="font-display text-[28px] leading-tight">
-        {producten.length > 0 && titelMetProducten ? titelMetProducten : title}
+    <section aria-labelledby={id} className="rounded-[var(--radius-tile)] bg-mist p-5 md:p-7">
+      <h2 ref={kop} id={id} tabIndex={-1} className="titel-klein outline-none">
+        Uw {wat} is binnen
       </h2>
-      {intro && <p className="mt-2 text-[15px] text-ink-80">{intro}</p>}
-
-      {producten.length > 0 && (
-        <div className="mt-5 rounded-[var(--radius-tile)] bg-mist p-4">
-          <p className="text-[14px] font-medium">Uw aanvraag gaat over:</p>
-          <ul role="list" className="mt-3 space-y-2">
-            {producten.map(({ p, variantId }) => {
-              const v = p.variants.find((x) => x.id === variantId);
-              return (
-                <li key={`${p.card.slug}|${variantId ?? ""}`} className="flex items-center gap-3 text-[14px]">
-                  <ImageSlot src={p.card.image?.src} alt="" sizes="48px" className="size-12 shrink-0 rounded-lg" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{p.card.title}</span>
-                    <span className="block truncate text-[13px] text-ink-60">
-                      {[p.card.brand, p.variants.length > 1 ? v?.label : null, v ? `art.nr. ${v.sku}` : null].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+      <p role="status" className="mt-2 text-base">
+        {ZELFDE_DAG}
+      </p>
+      {fotos && (
+        <p role="alert" className="mt-4 rounded-[var(--radius-field)] bg-brand-tint p-4 text-base text-brand-dark">
+          Uw {wat} is binnen, maar {fotosNietAangekomen(fotos)}. Mail ze naar{" "}
+          <a href={`mailto:${SITE.email}`} className="font-medium underline underline-offset-2">
+            {SITE.email}
+          </a>
+          .
+        </p>
       )}
-
-      <form
-        noValidate
-        className="mt-6"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const data = new FormData(form);
-          const errs = validate(data);
-          setClientErrors(errs);
-          if (Object.keys(errs).length > 0) {
-            form.querySelector<HTMLElement>(`[name="${Object.keys(errs)[0]}"]`)?.focus();
-            return;
-          }
-          data.delete("fotos");
-          for (const f of await Promise.all(fotos.map(verklein))) data.append("fotos", f, f.name);
-          startTransition(() => formAction(data));
-        }}
-      >
-        <input type="hidden" name="soort" value={effectief} />
-        <input type="hidden" name="_bron" value={pathname} />
-        <input type="hidden" name="_t" value={start} />
-        <input type="hidden" name="_telefoonVerplicht" value={velden.some((f) => f.name === "telefoon" && f.required) ? "1" : "0"} />
-        {producten.length > 0 && <input type="hidden" name="onderwerp" value="Offerte voor producten" />}
-        {producten.map(({ p, variantId }) => (
-          <input key={`${p.card.slug}|${variantId ?? ""}`} type="hidden" name="product" value={`${p.card.slug}|${variantId ?? ""}`} />
-        ))}
-        {/* Honeypot: onzichtbaar voor mensen, bots vullen het in. */}
-        <div aria-hidden="true" className="absolute -left-[9999px] size-px overflow-hidden">
-          <label>
-            Website <input type="text" name="website" tabIndex={-1} autoComplete="off" />
-          </label>
-        </div>
-
-        <div className="grid gap-x-4 gap-y-5 md:grid-cols-2">
-          {velden.map((f) => {
-            const fid = `${id}-${f.name}`;
-            const err = errors[f.name];
-            const common = {
-              id: fid,
-              name: f.name,
-              "aria-invalid": Boolean(err),
-              "aria-describedby": err ? `${fid}-fout` : undefined,
-              required: f.required,
-              autoComplete: f.autoComplete,
-              placeholder: f.placeholder,
-            };
-            return (
-              <div key={f.name} className={f.half ? "" : "md:col-span-2"}>
-                <label htmlFor={fid} className="mb-1.5 block text-[14px] font-medium">
-                  {f.label}
-                  {f.required && <span aria-hidden="true">*</span>}
-                </label>
-                {f.type === "textarea" ? (
-                  <textarea {...common} rows={5} maxLength={3000} className="field min-h-32" />
-                ) : f.type === "select" ? (
-                  <div className="relative">
-                    <select {...common} defaultValue="" className="field appearance-none pr-10">
-                      <option value="" disabled>
-                        Maak een keuze
-                      </option>
-                      {f.options?.map((o) => (
-                        <option key={o}>{o}</option>
-                      ))}
-                    </select>
-                    <Icon name="chevronDown" size={20} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
-                  </div>
-                ) : (
-                  <input
-                    {...common}
-                    type={f.type === "postcode" ? "text" : (f.type ?? "text")}
-                    inputMode={f.type === "tel" ? "tel" : undefined}
-                    maxLength={f.type === "postcode" ? 8 : 160}
-                    className="field"
-                  />
-                )}
-                {err && (
-                  <p id={`${fid}-fout`} className="mt-1 text-[13px] text-brand-dark">
-                    {err}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {allowPhotos && (
-          <div className="mt-5">
-            <input
-              id={`${id}-fotos`}
-              name="fotos"
-              type="file"
-              multiple
-              accept="image/*"
-              className="peer sr-only"
-              onChange={(e) => setFotos(Array.from(e.target.files ?? []).filter((f) => f.type.startsWith("image/")).slice(0, MAX_FOTOS))}
-            />
-            <label
-              htmlFor={`${id}-fotos`}
-              className="btn btn-outline btn-sm cursor-pointer whitespace-normal peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink"
-            >
-              Foto&apos;s van uw ramen of ruimte toevoegen <Icon name="paperclip" size={18} className="shrink-0" />
-            </label>
-            <p className="mt-2 text-[13px] text-ink-60">
-              {fotos.length > 0 ? `${fotos.length} foto${fotos.length === 1 ? "" : "'s"} gekozen: ${fotos.map((f) => f.name).join(", ")}` : `Optioneel, max. ${MAX_FOTOS} foto's.`}
-            </p>
+      <dl className="mt-5 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-5 gap-y-2 text-base">
+        {regels.map(([label, waarde], i) => (
+          <div key={i} className="contents">
+            <dt className="text-ink-60">{label}</dt>
+            <dd className="whitespace-pre-line [overflow-wrap:anywhere]">{waarde}</dd>
           </div>
-        )}
-
-        <div className="mt-6 space-y-3 text-[14px]">
-          <label className="flex items-start gap-3">
-            <input type="checkbox" name="consent" className="mt-0.5 size-5 shrink-0 accent-[var(--color-ink)]" aria-invalid={Boolean(errors.consent)} aria-describedby={errors.consent ? `${id}-consent-fout` : undefined} />
-            <span>
-              {SERVICE_CONSENT_TEKST}{" "}
-              <Link href={routes.info("privacy")} className="underline underline-offset-2">
-                Privacyverklaring
-              </Link>
-              <span aria-hidden="true">*</span>
-            </span>
-          </label>
-          {errors.consent && (
-            <p id={`${id}-consent-fout`} className="text-[13px] text-brand-dark">
-              {errors.consent}
-            </p>
-          )}
-          <label className="flex items-start gap-3">
-            <input type="checkbox" name="marketing" className="mt-0.5 size-5 shrink-0 accent-[var(--color-ink)]" />
-            <span className="text-ink-80">{MARKETING_CONSENT_TEKST}</span>
-          </label>
-        </div>
-
-        {state.status === "fout" && state.message && (
-          <p role="alert" className="mt-5 rounded-[var(--radius-field)] bg-brand-tint p-4 text-[14px] text-brand-dark">
-            {state.message}
-          </p>
-        )}
-
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[12px] text-ink-60">* Verplichte velden</p>
-          <button type="submit" className="btn btn-primary" disabled={pending}>
-            {pending ? "Bezig met versturen…" : submitLabel}
-          </button>
-        </div>
-      </form>
+        ))}
+      </dl>
+      <p className="mt-5 text-base">
+        Iets vergeten? Bel{" "}
+        <a href={SITE.phone.href} className="whitespace-nowrap font-medium underline underline-offset-2">
+          {SITE.phone.display}
+        </a>
+        .
+      </p>
     </section>
   );
 }
 
-/** Producten uit de URL (?product=&variant=) of de verlanglijst (?verlanglijst=1). */
-function useProductContext(enabled: boolean): { p: LiteProduct; variantId?: string }[] {
-  const params = useSearchParams();
-  const wish = useWishlist();
-  const slug = enabled ? (params.get("product") ?? "") : "";
-  const variant = params.get("variant") ?? undefined;
-  const uitLijst = enabled && params.get("verlanglijst") === "1";
-  const { map: bySlug } = useProductsBySlug(slug ? [slug] : []);
-  const { map: byId } = useProducts(uitLijst ? wish.items.map((i) => i.productId) : []);
+/** Gelijk voor beide formulieren: valkuil voor bots, melding en verzendknop. */
+function Onderkant({ knop, bezig, geladen, melding, meldingRef, children }: { knop: string; bezig: boolean; geladen: boolean; melding: string; meldingRef: RefObject<HTMLParagraphElement | null>; children?: ReactNode }) {
+  return (
+    <>
+      <Lokveld />
+      {children}
+      <div role="alert">
+        {melding && (
+          <p ref={meldingRef} tabIndex={-1} className="scroll-mb-24 rounded-[var(--radius-tile)] bg-brand-tint px-5 py-4 text-base text-brand-dark">
+            {melding}
+          </p>
+        )}
+      </div>
+      <button type="submit" className="btn btn-primary w-full" disabled={bezig || !geladen}>
+        {bezig ? "Even geduld…" : knop}
+      </button>
+    </>
+  );
+}
 
-  if (slug) {
-    const p = bySlug.get(slug);
-    return p ? [{ p, variantId: variant ?? p.variants[0]?.id }] : [];
-  }
-  if (uitLijst) {
-    return wish.items.flatMap((i) => {
-      const p = byId.get(i.productId);
-      return p ? [{ p, variantId: i.variantId ?? p.variants[0]?.id }] : [];
-    });
-  }
-  return [];
+function Akkoord({ id, fout }: { id: string; fout?: string }) {
+  return (
+    <Vinkje id={`${id}-consent`} naam="consent" verplicht fout={fout}>
+      {SERVICE_CONSENT_TEKST}{" "}
+      <Link href={routes.info("privacy")} className="underline underline-offset-2">
+        Privacyverklaring
+      </Link>
+    </Vinkje>
+  );
+}
+
+const productRegels = (producten: GekozenProduct[]): Samenvatting =>
+  producten.length === 0
+    ? []
+    : producten.length === 1
+      ? [[gekozenSoort(producten[0].product), [productNaam(producten[0]), producten[0].product?.card.brand].filter(Boolean).join(" · ")]]
+      : [[`${producten.length} producten`, producten.map(productNaam).join("\n")]];
+
+/** Wat aankwam, niet wat gekozen werd. */
+const fotoRegel = (fotos: Foto[], verlies: FotoVerlies): Samenvatting => {
+  const n = verlies ? verlies.aangekomen : fotos.length;
+  return n > 0 ? [["Foto’s", `${n} meegestuurd`]] : [];
+};
+
+/* ---------------- opmeting, offerte, advies ---------------- */
+
+const KNOP: Record<StartSoort, string> = { opmeting: "Opmeting aanvragen", offerte: "Offerte aanvragen", aanvraag: "Aanvraag versturen" };
+const HULP_BERICHT: Record<StartSoort, string> = {
+  opmeting: "Zeg om welke kamers het gaat en hoeveel ramen of muren het zijn. Niet verplicht.",
+  offerte: "Gaat het om meer dan één raam, kamer of muur, zet dan hier het aantal en de maten. Niet verplicht.",
+  aanvraag: "Niet verplicht.",
+};
+const isStart = (x: string | null): x is StartSoort => STARTKEUZES.some((s) => s.soort === x);
+
+export function AanvraagForm({
+  waarvoor: waarvoorVanPagina = [],
+  start: startVanPagina = "opmeting",
+}: {
+  /** Wat al aangeduid staat, bv. op een dienstpagina. Een product of ?waarvoor= in de URL gaat voor. */
+  waarvoor?: WaarvoorId[];
+  start?: StartSoort;
+}) {
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const params = new URLSearchParams(query);
+  const lijst = useGekozenProducten(query);
+  const { producten } = lijst;
+  const { formRef, meldingRef, ...f } = useVersturen();
+  const [eigenWaarvoor, setEigenWaarvoor] = useState<WaarvoorId[] | null>(null);
+  const [eigenStart, setEigenStart] = useState<StartSoort | null>(null);
+  const [maten, setMaten] = useState<Record<string, string>>({});
+  const [fotos, setFotos] = useState<Foto[]>([]);
+
+  // Voorgevuld tot de klant zelf kiest: het product, dan de link, dan de pagina.
+  const vanProduct = [...new Set(producten.flatMap((g) => (g.product ? [waarvoorVanType(g.product.card.type)] : [])))];
+  const vanLink = (params.get("waarvoor") ?? "").split(",").filter(isWaarvoor);
+  const waarvoor = eigenWaarvoor ?? (vanProduct.length ? vanProduct : vanLink.length ? vanLink : waarvoorVanPagina);
+  const startLink = params.get("start");
+  const start: StartSoort = eigenStart ?? (isStart(startLink) ? startLink : lijst.vanLijst ? "offerte" : startVanPagina);
+
+  // Op een trage verbinding kan de klant al kiezen en invullen vóór de scripts er zijn. Deze velden volgen
+  // de state, dus nemen we bij het starten over wat er in het formulier staat (foto's: zie FotoVeld).
+  const neemOver = useEffectEvent(() => {
+    if (!formRef.current) return;
+    const data = new FormData(formRef.current);
+    const gekozen = data.getAll("waarvoor").map(String).filter(isWaarvoor);
+    if (gekozen.join() !== waarvoor.join()) setEigenWaarvoor(gekozen);
+    const soort = tekst(data, "soort");
+    if (isStart(soort) && soort !== start) setEigenStart(soort);
+    const ingevuld = [...data].filter(([naam, waarde]) => naam.startsWith("maat-") && waarde);
+    if (ingevuld.length) setMaten(Object.fromEntries(ingevuld.map(([naam, waarde]) => [naam, String(waarde)])));
+  });
+  useEffect(() => neemOver(), []);
+
+  const opmeting = start === "opmeting";
+  const groepen = opmeting ? [] : maatgroepen(waarvoor); // bij een opmeting meet Brunic zelf
+
+  if (f.verstuurd) return <Bedankt wat="aanvraag" verstuurd={f.verstuurd} />;
+
+  const velden = (data: FormData): Velden => ({
+    soort: start,
+    waarvoor,
+    maten: Object.fromEntries(groepen.flatMap((g) => MAATGROEPEN[g].velden.map((_, i) => [maatVeld(g, i), (maten[maatVeld(g, i)] ?? "").trim()]))),
+    postcode: tekst(data, "postcode"),
+    voornaam: tekst(data, "voornaam"),
+    naam: tekst(data, "naam"),
+    telefoon: tekst(data, "telefoon"),
+    email: tekst(data, "email"),
+    bericht: tekst(data, "bericht"),
+    akkoord: data.get("consent") === "on",
+  });
+
+  const samenvatting = (data: FormData, verlies: FotoVerlies): Samenvatting =>
+    [
+      ["Voor", WAARVOOR.filter((w) => waarvoor.includes(w.id)).map((w) => w.label).join(", ")],
+      ["U koos", startLabel(start) ?? ""],
+      ...productRegels(producten),
+      ...matenInWoorden(opmeting ? [] : waarvoor, maten).map((m) => m.split(": ") as [string, string]),
+      ...fotoRegel(fotos, verlies),
+      ["Postcode", tekst(data, "postcode")],
+      ["Naam", `${tekst(data, "voornaam")} ${tekst(data, "naam")}`],
+      ["Telefoon", tekst(data, "telefoon")],
+      ["E-mail", tekst(data, "email")],
+      ["Bericht", tekst(data, "bericht")],
+    ].filter(([, waarde]) => waarde) as Samenvatting;
+
+  const veld = (naam: string) => ({ id: `${id}-${naam}`, naam, fout: f.fouten[naam], onInput: () => f.wisFout(naam) });
+
+  return (
+    <form ref={formRef as RefObject<HTMLFormElement>} aria-label={KNOP[start]} noValidate className="relative space-y-6" onSubmit={(e) => f.verstuur(e, { velden, producten, fotos, samenvatting })}>
+      <AdresLezer onLees={setQuery} />
+      <Verplicht />
+      <ChipKeuze
+        id={`${id}-waarvoor`}
+        naam="waarvoor"
+        vraag="Waarvoor?"
+        hulp="Meer dan één mag."
+        keuzes={WAARVOOR.map((w) => ({ waarde: w.id, label: w.label }))}
+        gekozen={waarvoor}
+        meer
+        verplicht
+        fout={f.fouten.waarvoor}
+        onKies={(w, aan) => {
+          setEigenWaarvoor(aan ? [...waarvoor, w] : waarvoor.filter((x) => x !== w));
+          f.wisFout("waarvoor");
+        }}
+      />
+      <div>
+        <ChipKeuze
+          id={`${id}-start`}
+          naam="soort"
+          vraag="Hoe wilt u beginnen?"
+          keuzes={STARTKEUZES.map((s) => ({ waarde: s.soort, label: s.label }))}
+          gekozen={[start]}
+          onKies={(s) => {
+            setEigenStart(s);
+            // Telefoon en postcode zijn enkel bij een opmeting verplicht.
+            f.wisFout("telefoon");
+            f.wisFout("postcode");
+          }}
+        />
+        {start === "aanvraag" && (
+          <p className="mt-2.5 text-base text-ink-80">
+            U kunt ook langskomen zonder dit formulier: {SITE.hoursZin}, {SITE.address.street} in {SITE.address.city}.
+          </p>
+        )}
+      </div>
+
+      <ProductChips
+        {...lijst}
+        onVerwijder={(g) => {
+          setEigenWaarvoor(waarvoor); // wat aangeduid stond, blijft staan
+          lijst.verwijder(g.sleutel);
+        }}
+      />
+
+      {groepen.map((g) => (
+        <div key={g} role="group" aria-label={`Maten ${MAATGROEPEN[g].naam.toLowerCase()}`} className="grid grid-cols-2 items-end gap-x-3 gap-y-5 md:gap-x-4">
+          {MAATGROEPEN[g].velden.map(([naamMaat], i) => {
+            const naam = maatVeld(g, i);
+            return (
+              <Veld
+                key={naam}
+                {...veld(naam)}
+                label={naamMaat}
+                className="self-start"
+                inputMode="decimal"
+                autoComplete="off"
+                maxLength={12}
+                placeholder="niet verplicht"
+                value={maten[naam] ?? ""}
+                onChange={(e) => setMaten((m) => ({ ...m, [naam]: e.target.value }))}
+              />
+            );
+          })}
+        </div>
+      ))}
+
+      <FotoVeld
+        id={`${id}-fotos`}
+        label="Foto’s van uw raam of kamer"
+        fotos={fotos}
+        fout={f.fouten.fotos}
+        onWijzig={(nieuw) => {
+          setFotos(nieuw);
+          f.wisFout("fotos");
+        }}
+      />
+
+      <Veld {...veld("postcode")} label="Postcode" verplicht={opmeting} autoComplete="postal-code" maxLength={8} />
+      <div className="grid grid-cols-2 gap-x-3 md:gap-x-4">
+        <Veld {...veld("voornaam")} label="Voornaam" verplicht autoComplete="given-name" maxLength={80} />
+        <Veld {...veld("naam")} label="Naam" verplicht autoComplete="family-name" maxLength={80} />
+      </div>
+      <Veld {...veld("telefoon")} label="Telefoon of gsm" type="tel" verplicht={opmeting} autoComplete="tel" maxLength={40} />
+      <Veld {...veld("email")} label="E-mail" type="email" verplicht autoComplete="email" maxLength={160} />
+      <Veld {...veld("bericht")} label="Uw bericht" hulp={HULP_BERICHT[start]} regels={4} maxLength={3000} />
+
+      <Onderkant knop={KNOP[start]} bezig={f.bezig} geladen={f.geladen} melding={f.melding} meldingRef={meldingRef}>
+        <div onChange={(e) => (e.target as HTMLInputElement).name === "consent" && f.wisFout("consent")}>
+          <Akkoord id={id} fout={f.fouten.consent} />
+          {NIEUWSBRIEF_AAN && (
+            <Vinkje id={`${id}-marketing`} naam="marketing">
+              {MARKETING_CONSENT_TEKST}
+            </Vinkje>
+          )}
+          <p className="mt-3 text-base">
+            {opmeting && "De opmeting verplicht u tot niets. "}
+            {ZELFDE_DAG}
+          </p>
+        </div>
+      </Onderkant>
+    </form>
+  );
+}
+
+/* ---------------- winkelpagina ---------------- */
+
+/** "Stel uw vraag". Komt de klant van een product zonder prijs, dan volstaat het om te versturen. */
+export function VraagForm({ titelId }: { titelId: string }) {
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const lijst = useGekozenProducten(query);
+  const { producten } = lijst;
+  const { formRef, meldingRef, ...f } = useVersturen();
+  const [fotos, setFotos] = useState<Foto[]>([]);
+  const prijsvraag = producten.some((g) => g.product?.pricing === "on-request" || g.product?.viaOfferte);
+  const soort: LeadSoort = prijsvraag ? "offerte" : "contact";
+
+  if (f.verstuurd) return <Bedankt wat={prijsvraag ? "aanvraag" : "vraag"} verstuurd={f.verstuurd} />;
+
+  const velden = (data: FormData): Velden => ({
+    soort,
+    waarvoor: [],
+    maten: {},
+    postcode: "",
+    voornaam: "",
+    naam: "",
+    telefoon: "",
+    email: "",
+    contact: tekst(data, "contact"),
+    bericht: tekst(data, "bericht"),
+    akkoord: data.get("consent") === "on",
+  });
+  const samenvatting = (data: FormData, verlies: FotoVerlies): Samenvatting =>
+    [
+      ...productRegels(producten),
+      prijsvraag ? (tekst(data, "bericht") ? ["Uw bericht", tekst(data, "bericht")] : ["Uw aanvraag", "een offerte"]) : ["Uw vraag", tekst(data, "bericht")],
+      ...fotoRegel(fotos, verlies),
+      ["Wij antwoorden op", tekst(data, "contact")],
+    ].filter(([, waarde]) => waarde) as Samenvatting;
+
+  return (
+    <section aria-labelledby={titelId}>
+      <h2 id={titelId} className="titel-sectie">
+        {prijsvraag ? "Vraag een offerte" : "Stel uw vraag"}
+      </h2>
+      <form ref={formRef as RefObject<HTMLFormElement>} aria-labelledby={titelId} noValidate className="relative mt-4 space-y-5" onSubmit={(e) => f.verstuur(e, { velden, producten, fotos, samenvatting })}>
+        <AdresLezer onLees={setQuery} />
+        <Verplicht />
+        <ProductChips {...lijst} onVerwijder={(g) => lijst.verwijder(g.sleutel)} />
+        <Veld
+          id={`${id}-bericht`}
+          naam="bericht"
+          label={prijsvraag ? "Uw bericht (niet verplicht)" : "Uw vraag"}
+          hulp={prijsvraag ? "Zet er de maten bij als u ze kent. Wilt u laten opmeten, schrijf dan ook in welke gemeente u woont." : undefined}
+          verplicht={!prijsvraag}
+          fout={f.fouten.bericht}
+          onInput={() => f.wisFout("bericht")}
+          regels={5}
+          maxLength={3000}
+        />
+        <FotoVeld
+          id={`${id}-fotos`}
+          label="Foto’s"
+          fotos={fotos}
+          fout={f.fouten.fotos}
+          onWijzig={(nieuw) => {
+            setFotos(nieuw);
+            f.wisFout("fotos");
+          }}
+        />
+        <Veld id={`${id}-contact`} naam="contact" label="E-mail of telefoon" verplicht fout={f.fouten.contact} onInput={() => f.wisFout("contact")} autoComplete="email" autoCapitalize="none" maxLength={160} />
+        <Onderkant knop={prijsvraag ? "Offerte aanvragen" : "Vraag versturen"} bezig={f.bezig} geladen={f.geladen} melding={f.melding} meldingRef={meldingRef}>
+          <div onChange={() => f.wisFout("consent")}>
+            <Akkoord id={id} fout={f.fouten.consent} />
+            <p className="mt-2 text-base">{ZELFDE_DAG}</p>
+          </div>
+        </Onderkant>
+      </form>
+    </section>
+  );
 }

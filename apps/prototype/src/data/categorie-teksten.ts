@@ -1,15 +1,125 @@
-/** Teksten per Shopify-collectie-handle: ondertitel + intro op de categoriepagina (indexeerbare tekst). */
-export const CATEGORIE_TEKST: Record<string, { subtitle: string; intro: string }> = {
-  /* ── Hoofdcategorieën ─────────────────────────────────────────────── */
+import { SITE } from "@/lib/site/config";
+
+/**
+ * Teksten per Shopify-collectie-handle. De ondertitel van een hoofdcategorie is de zin onder haar titel;
+ * de intro staat onder de productlijst (indexeerbare tekst) en levert de omschrijving voor zoekmachines.
+ * Wijzigt een tekst hier, zet de oude dan bij VROEGERE_TEKST onderaan.
+ */
+export const CATEGORIE_TEKST: Record<string, { subtitle?: string; intro: string }> = {
+  "gordijnen-stoffen": {
+    subtitle: "Kies een stof per meter, of laat ons uw ramen opmeten voor gordijnen op maat.",
+    intro:
+      "De gordijnstoffen van ADO, Artelux en Loft79 worden per lopende meter verkocht. De prijs die u ziet, is die van de stof, niet van een afgewerkt gordijn. Veel stoffen zijn kamerhoog, meestal 300 cm. Dan hebt u ook bij een breed raam geen naad. Staat er bij een stof geen prijs, vraag dan een offerte aan.",
+  },
+  "behang": {
+    subtitle: "Behang koopt u per rol, fotobehang per stuk of op maat.",
+    intro:
+      "Een rol behang is meestal 53 cm breed en 10,05 m lang. Meet de breedte en de hoogte van uw muur en vul ze in bij het behang dat u kiest. Vaak ziet u dan meteen hoeveel rollen u nodig hebt. Verspringt het patroon van baan tot baan, bel ons dan: wij rekenen het voor u uit. In de winkel kunt u door de stalenboeken bladeren.",
+  },
+  "vloerbekleding": {
+    subtitle: "Vinyl op rol en vasttapijt koopt u per m². Is de rol breed genoeg, dan hebt u geen naad.",
+    intro:
+      "Vinyl kan tegen vocht, dus u kunt het ook in de keuken of de badkamer leggen. Vasttapijt dempt geluid en voelt warm aan onder blote voeten. Tapijttegels zijn bedoeld voor kantoren. Is er één beschadigd, dan vervangt u enkel die tegel. Vinyl is er meestal op rollen van 2, 3 en 4 m breed, vasttapijt meestal op rollen van 4 of 5 m. Meet dus eerst hoe breed uw kamer is.",
+  },
+  "tapijten": {
+    subtitle: "Vloerkleden in vaste maten, rond of in een bijzondere vorm, en tapijt op maat.",
+    intro:
+      "Meet eerst hoeveel plaats u hebt en kies dan uw maat bij de filters. De meeste vloerkleden bestaan in 160 × 230 cm en 200 × 290 cm. Onder een eettafel neemt u best een korte pool: daar schuiven stoelen vlotter over. Staat er bij een vloerkleed geen prijs, vraag dan een offerte aan.",
+  },
+
+  "stoffen-effen": {
+    intro:
+      "Een effen gordijnstof kiest u op kleur en op weefsel, glad of met structuur. Nog meer effen stoffen vindt u bij Gordijnen & stoffen: zet de filter Motief daar op Effen of Structuur. Staat er bij een stof geen prijs, vraag dan een offerte aan.",
+  },
+  "stoffen-tekening": {
+    intro:
+      "Een gordijnstof met een groot motief past beter bij een breed raam dan bij een smal. Soms hebt u ook wat meer stof nodig, omdat het patroon van baan tot baan moet doorlopen. Geef ons uw maten, dan rekenen wij het uit. Staat er bij een stof geen prijs, vraag dan een offerte aan.",
+  },
+  "stoffen-isolerend-verduisterend": {
+    intro:
+      `Bij de meeste van deze gordijnstoffen staat dim-out of black-out. Dim-out dempt het licht, black-out verduistert. Laat het gordijn breder vallen dan het raam, want langs de randen komt altijd nog wat licht binnen. Staat er bij een stof geen prijs, vraag dan een offerte aan. Zoekt u een isolerende stof, bel ons dan: ${SITE.phone.display}.`,
+  },
+  "stoffen-brandvrij": {
+    intro:
+      `Deze gordijnstoffen zijn brandvertragend. Welke brandklasse u nodig hebt, hangt af van het gebouw. Vraag ons voor u bestelt welke klasse de stof heeft: ${SITE.phone.display}. Staat er bij een stof geen prijs, vraag dan een offerte aan.`,
+  },
+  "stoffen-benodigdheden": {
+    intro:
+      "Sierranden van ADO voor uw gordijnen: boorden, onderranden en franjes van 3 tot 15 cm breed. Voor de prijs vraagt u een offerte aan.",
+  },
+  "behang-effen": {
+    intro:
+      "Bij het meeste effen behang hoeft u geen patroon te laten aansluiten van baan tot baan. Naast glad behang vindt u hier ook behang met een linnenstructuur of een betonlook. Die structuur ziet u moeilijk op een foto. Bekijk ze in de stalenboeken in de winkel.",
+  },
+  "behang-bloemen": {
+    intro:
+      "Bloemenbehang met kleine bloemen blijft rustig in een kleine kamer. Grote bloemen kunt u op één muur houden, bijvoorbeeld achter het bed. Soms hebt u een rol meer nodig, omdat de bloemen van baan tot baan moeten aansluiten.",
+  },
+  "behang-streep": {
+    intro:
+      "Behang met verticale strepen laat een lage kamer hoger lijken. Met horizontale strepen lijkt een smalle gang breder. Fijne strepen blijven rustig op vier muren. Brede strepen in twee kleuren houdt u best op één muur.",
+  },
+  "behang-jeugd-jongens": {
+    intro:
+      "Jeugdbehang hangt u best op één muur. Is het motief over een paar jaar te kinderachtig, dan behangt u enkel die muur opnieuw. Naast behang per rol vindt u hier ook fotobehang en stickers. Kijk dus bij elk product hoe groot het is en hoe u het aanbrengt.",
+  },
+  "behang-jeugd-meisjes": {
+    intro:
+      "Jeugdbehang met bloemen, stippen of een grafisch patroon past later ook in een tienerkamer. Met de filter Motief ziet u enkel wat u zoekt. Naast behang per rol vindt u hier ook fotobehang en stickers. Kijk dus bij elk product hoe groot het is en hoe u het aanbrengt.",
+  },
+  "behang-baby": {
+    intro:
+      "Babybehang bestaat per rol, als fotobehang en als zelfklevende sticker. Kijk dus bij elk product hoe groot het is en hoe u het aanbrengt.",
+  },
+  "vloerbekleding-vinyl": {
+    intro:
+      "Vinyl koopt u per m². De rol is meestal 2, 3 of 4 m breed. Is uw kamer 3,80 m breed, neem dan 4 m en u hebt geen naad. Vinyl kan tegen vocht. U kunt het dus ook in de keuken of de badkamer leggen.",
+  },
+  "vloerbekleding-vasttapijt": {
+    intro:
+      "Wordt er veel gelopen, zoals op de trap of in de gang, neem dan een sterk vasttapijt met korte lussen. In een slaapkamer mag het zachter zijn. Hebt u een kat of een hond, let dan op met lussen: nagels kunnen erin haken.",
+  },
+  "tapijten-modern": {
+    intro:
+      "Een modern vloerkleed met een korte pool legt u onder de eettafel, een hoge pool in de zithoek. Op poolhoogte kunt u filteren. Kies een maat waarbij minstens de voorpoten van de zetel op het vloerkleed staan.",
+  },
+  "tapijten-klassiek": {
+    intro:
+      "Een klassiek vloerkleed van 240 × 340 cm past onder een tafel van 1 × 2 m. Rondom blijft dan 70 cm over voor de stoelen. Die maat vindt u bij Ragolle.",
+  },
+  "tapijten-binnen-buiten": {
+    intro:
+      "Deze vloerkleden kunt u binnen en buiten leggen, bijvoorbeeld op het terras. Die van Louis De Poortere zijn maar 3 mm dun en mogen volgens de fabrikant in de wasmachine op 30 °C. Zoekt u een dik, zacht vloerkleed om uw voeten in weg te laten zakken, dan is dit het niet. Staat er bij een vloerkleed geen prijs, vraag dan een offerte aan.",
+  },
+  "tapijten-kinder": {
+    intro:
+      "Deze kindertapijten van Lalee bestaan in 80 × 150, 120 × 170 en 160 × 230 cm. Leg er op een gladde vloer een antislipmat onder.",
+  },
+  "tapijten-rond": {
+    intro:
+      "Voor een ronde tafel van 120 cm neemt u een rond vloerkleed van minstens 240 cm. Dan hebt u rondom 60 cm voor de stoelen. Deze vloerkleden bestaan ook rechthoekig: kies bij het product dus de ronde maat. Staat er bij een vloerkleed geen prijs, vraag dan een offerte aan.",
+  },
+  "tapijten-speciale-vormen": {
+    intro:
+      "Deze vloerkleden van Louis De Poortere bestaan in de vorm van een boon. Kies bij het product een maat met ‘Organisch’ ervoor: 170 × 235 cm of 235 × 340 cm. De andere maten zijn rechthoekig of rond. Staat er bij een vloerkleed geen prijs, vraag dan een offerte aan.",
+  },
+  "tapijten-op-maat": {
+    intro:
+      "Voor een tapijt op maat kiest u eerst de kwaliteit en de kleur, van Desso of Tarkett. De prijs bij het product is die per m² van de rol, niet die van een tapijt op maat. Bestel het dus niet online. Geef ons de maat door, dan krijgt u een offerte.",
+  },
+};
+
+/**
+ * De standaardteksten van vroeger. Ze staan nog letterlijk in Shopify ("Categorie | Tekst en foto"), waar
+ * ze ooit uit de code naartoe gekopieerd zijn: dat is geen aanpassing van Brunic. Zo'n tekst telt daarom
+ * niet mee en de tekst hierboven geldt; elke andere tekst uit Shopify wint (lib/inhoud/categorie.ts).
+ */
+export const VROEGERE_TEKST: Record<string, { subtitle?: string; intro?: string }> = {
   "gordijnen-stoffen": {
     subtitle: "Gordijnstoffen, op maat gebracht in ons eigen atelier",
-    intro:
-      "Een gordijn bepaalt hoe het licht binnenvalt en hoe een ruimte aanvoelt. Bij Brunic vindt u gordijnstoffen van onder meer ADO, Artelux en Loft79: effen stoffen, stoffen met tekening, isolerende en verduisterende kwaliteiten en brandvrije stoffen voor projecten, samen met passementen en benodigdheden. Veel stoffen zijn kamerhoog geweven, tot 300 cm breed, en worden per lopende meter verkocht. Kiest u voor gordijnen op maat, dan meten wij gratis bij u thuis op, brengen we uw gordijnen op maat in ons eigen atelier en hangen vakmannen ze bij u op. Kom de stoffen gerust voelen in onze winkel in Ninove.",
   },
   behang: {
     subtitle: "Behang en fotobehang van ESTAhome, Boråstapeter, Origin en meer",
-    intro:
-      "Behang geeft een ruimte in één keer karakter, van een rustige effen wand tot een uitgesproken bloemenmotief of een fijne streep. In ons assortiment vindt u behang en fotobehang van onder meer ESTAhome, Origin Wallcoverings en het Zweedse Boråstapeter, dat ook fotobehang op maat maakt. Behang wordt per rol verkocht, fotobehang per stuk of op maat van uw wand. In onze winkel in Ninove bladert u door de stalenboeken, helpen wij u kiezen en berekenen we hoeveel u nodig hebt.",
   },
   vloerbekleding: {
     subtitle: "Vasttapijt, tapijttegels en lopers, vakkundig gelegd",
@@ -20,165 +130,5 @@ export const CATEGORIE_TEKST: Record<string, { subtitle: string; intro: string }
     subtitle: "Vloerkleden en tapijten op maat voor elke ruimte",
     intro:
       "Een vloerkleed brengt een zithoek, eethoek of slaapkamer samen en maakt de ruimte meteen warmer. Bij Brunic vindt u vloerkleden van Louis De Poortere, in rechthoekige maten maar ook rond, in bijzondere vormen en in uitvoeringen voor binnen en buiten. Past geen enkele standaardmaat, dan kiest u voor een tapijt op maat, onder meer in kwaliteiten van Desso en Tarkett. In onze winkel in Ninove helpen wij u de juiste maat, het materiaal en de afwerking te kiezen, zodat uw tapijt echt bij uw ruimte en uw meubels past.",
-  },
-  raamdecoratie: {
-    subtitle: "Rolgordijnen, plissés, jaloezieën en vouwgordijnen op maat",
-    intro:
-      "Raamdecoratie regelt licht en privacy met weinig plaats en een strakke afwerking. Bij Brunic kunt u terecht voor rolgordijnen, plissés, jaloezieën en vouwgordijnen, telkens op maat van uw ramen. Omdat elke bestelling vertrekt van uw eigen maten en keuzes, vindt u raamdecoratie niet in onze webshop. U bekijkt en kiest ze in onze winkel in Ninove of bij u thuis. Wij meten gratis op, bespreken de montage en de bediening, en vakmannen plaatsen alles vakkundig. Combineert u raamdecoratie met gordijnen, dan stemmen we beide op elkaar af.",
-  },
-  // Verf en slaapcomfort: bewust geen tekst. Brunic toont die afdelingen niet op de site
-  // (beslist 13/11/2026, docs/teksten-en-beloftes.md B7).
-
-  /* ── Gordijnen & stoffen ──────────────────────────────────────────── */
-  "stoffen-effen": {
-    subtitle: "Effen gordijnstoffen met structuur en karakter",
-    intro:
-      "Effen gordijnstoffen zijn tijdloos en laten andere elementen in de ruimte spreken. Dankzij hun structuur, van linnenlook tot een fijne weving, geven ze een raam toch karakter. Veel stoffen zijn kamerhoog geweven, zodat uw gordijnen zonder naden over de volledige breedte van het raam lopen.",
-  },
-  "stoffen-tekening": {
-    subtitle: "Gordijnstoffen met motief, streep of dessin",
-    intro:
-      "Een gordijnstof met tekening maakt van uw raam een blikvanger. Kies een motief in verhouding tot het raam en de ruimte: een groot dessin komt het best tot zijn recht op een breed raam. Wij houden bij de berekening rekening met de patroonherhaling, zodat de banen mooi op elkaar aansluiten.",
-  },
-  "stoffen-isolerend-verduisterend": {
-    subtitle: "Stoffen die licht, warmte en koude buitenhouden",
-    intro:
-      "Isolerende en verduisterende gordijnstoffen houden ’s nachts het licht buiten en beperken warmteverlies langs de ramen. Ze zijn geschikt voor slaapkamers, kinderkamers en ramen op het zuiden. Laat het gordijn ruim over het raam vallen, zodat er langs de zijkanten zo weinig mogelijk licht binnenkomt.",
-  },
-  "stoffen-brandvrij": {
-    subtitle: "Brandvrije stoffen voor horeca, zorg en projecten",
-    intro:
-      "Voor hotels, restaurants, zorginstellingen en andere publieke ruimtes gelden strengere brandveiligheidseisen. Onze brandvrije gordijnstoffen zijn bedoeld voor zulke projecten. Welke norm vereist is, hangt af van het gebouw en de regelgeving; wij bespreken dat graag met u of uw architect en maken een offerte op maat.",
-  },
-  "stoffen-benodigdheden": {
-    subtitle: "Passementen en benodigdheden voor gordijnen",
-    intro:
-      "De afwerking maakt het verschil. Hier vindt u passementen en benodigdheden voor gordijnen, onder meer van ADO: de details die een gordijn net dat tikje extra geven. Twijfelt u wat bij uw stof past, breng dan een staal mee naar onze winkel in Ninove; wij helpen u graag kiezen.",
-  },
-
-  /* ── Tapijten ─────────────────────────────────────────────────────── */
-  "tapijten-modern": {
-    subtitle: "Moderne vloerkleden met strakke lijnen en kleur",
-    intro:
-      "Moderne vloerkleden brengen structuur, kleur of een grafisch motief in uw interieur. Ze passen goed bij een strakke zetel en eenvoudige meubels, en brengen rust in een open ruimte. Kies de maat op basis van uw meubels: minstens de voorpoten van de zetel en de fauteuils staan op het tapijt.",
-  },
-  "tapijten-klassiek": {
-    subtitle: "Klassieke vloerkleden met tijdloze motieven",
-    intro:
-      "Klassieke vloerkleden, met ornamenten, medaillons of oosters geïnspireerde motieven, geven een ruimte warmte en een gevoel van traditie. Ze combineren verrassend goed met moderne meubels. Laat het tapijt het middelpunt van de kamer zijn en houd de rest van de inrichting dan eenvoudig.",
-  },
-  "tapijten-badmatten": {
-    subtitle: "Badmatten voor een zachte, warme badkamer",
-    intro:
-      "Een badmat zorgt voor een zachte, warme stap uit bad of douche en maakt uw badkamer meteen gezelliger. Kies een mat die vocht goed opneemt en eenvoudig te onderhouden is, en volg voor het wassen altijd het onderhoudslabel.",
-  },
-  "tapijten-binnen-buiten": {
-    subtitle: "Vloerkleden voor binnen en buiten",
-    intro:
-      "Deze vloerkleden van Louis De Poortere zijn gemaakt voor gebruik binnen én buiten: in de living, in de veranda, op het terras of onder de overkapping. Zo trekt u uw interieur door naar buiten. Volg voor het onderhoud en het bewaren in de winter de richtlijnen van de fabrikant.",
-  },
-  "tapijten-kinder": {
-    subtitle: "Kindertapijten om op te spelen en te ontdekken",
-    intro:
-      "Een kindertapijt maakt de kinderkamer warmer en zachter om op te spelen. Kies een tapijt dat stevig is, niet verschuift en eenvoudig te onderhouden is. Een antislipmat eronder geeft extra houvast op een gladde vloer.",
-  },
-  "tapijten-rond": {
-    subtitle: "Ronde vloerkleden die een ruimte verzachten",
-    intro:
-      "Een rond vloerkleed breekt de rechte lijnen van een kamer en verzacht de ruimte. Het is een logische keuze onder een ronde eettafel, in een leeshoek of in een hal. Onder een eettafel kiest u een diameter die de tafel rondom 60 à 70 cm overschrijdt, zodat de stoelen erop blijven staan.",
-  },
-  "tapijten-vierkant": {
-    subtitle: "Vierkante vloerkleden voor een evenwichtig geheel",
-    intro:
-      "Een vierkant vloerkleed past goed in een vierkante ruimte, onder een vierkante tafel of in een zithoek waar de meubels rondom opgesteld staan. Het geeft een rustig, evenwichtig beeld. Laat rondom 20 tot 40 cm vrije vloer tot aan de muur.",
-  },
-  "tapijten-speciale-vormen": {
-    subtitle: "Vloerkleden in organische en bijzondere vormen",
-    intro:
-      "Een vloerkleed in een organische of bijzondere vorm is zelf een blikvanger. Het brengt beweging in een strak interieur en geeft een leeshoek, kinderkamer of hal meteen een eigen karakter. Bij Louis De Poortere vindt u vloerkleden in verschillende bijzondere vormen.",
-  },
-  "tapijten-op-maat": {
-    subtitle: "Tapijt op maat, in de afmeting die u kiest",
-    intro:
-      "Past geen enkele standaardmaat bij uw ruimte of meubels, kies dan voor een tapijt op maat. U bepaalt zelf de afmetingen, onder meer in kwaliteiten van Desso en Tarkett. Wij helpen u de juiste maat, het materiaal en de afwerking te kiezen. Een tapijt op maat wordt speciaal voor u gemaakt.",
-  },
-  logotapijt: {
-    subtitle: "Logotapijten voor bedrijven, winkels en horeca",
-    intro:
-      "Een logotapijt aan de ingang verwelkomt uw bezoekers met uw logo of huisstijl en houdt tegelijk vuil tegen. Het is geschikt voor winkels, kantoren en horecazaken. Wij bespreken graag met u welke uitvoering en afmeting bij uw ingang passen.",
-  },
-
-  /* ── Vloerbekleding ───────────────────────────────────────────────── */
-  "vloerbekleding-vinyl": {
-    subtitle: "Vinyl: praktisch, aangenaam en onderhoudsvriendelijk",
-    intro:
-      "Vinyl is een praktische vloerbekleding die aangenaam aanvoelt, geluid dempt en eenvoudig te onderhouden is. Omdat het tegen vocht kan, is het ook geschikt voor keuken en badkamer. Wij adviseren u graag over de mogelijkheden en bespreken de ondergrond en de plaatsing met u.",
-  },
-  "vloerbekleding-click-vinyl": {
-    subtitle: "Klikvinyl: planken en tegels die in elkaar klikken",
-    intro:
-      "Klikvinyl bestaat uit planken of tegels die met een kliksysteem in elkaar grijpen. De vloer wordt zwevend gelegd, zonder lijm, wat het leggen eenvoudiger maakt. Klikvinyl is stevig, aangenaam om op te lopen en eenvoudig te onderhouden. Een vlakke ondergrond blijft wel belangrijk.",
-  },
-  "vloerbekleding-vasttapijt": {
-    subtitle: "Vasttapijt van Associated Weavers, Desso, Lano en meer",
-    intro:
-      "Vasttapijt is warm, stil en comfortabel. U kiest bij Brunic uit kwaliteiten van Associated Weavers, Desso, Lano, Balsan en Tarkett, van zachte velours tot stevige lussen, in synthetische vezels, wol of sisal. Wij meten gratis bij u thuis op en vakmannen leggen het tapijt.",
-  },
-  "vloerbekleding-grastapijt": {
-    subtitle: "Grastapijt voor terras, balkon en tuin",
-    intro:
-      "Grastapijt brengt een groene, zachte toets op het terras, het balkon of rond het zwembad, zonder maaien of sproeien. Kies een kwaliteit die geschikt is voor buitengebruik en zorg voor een ondergrond waar regenwater weg kan. Wij adviseren u graag over de juiste keuze.",
-  },
-  "vloerbekleding-rubber": {
-    subtitle: "Rubbervloeren: stevig, stroef en slijtvast",
-    intro:
-      "Rubber is een stevige, slijtvaste vloerbekleding die weinig onderhoud vraagt en goed grip biedt. Het wordt vaak gebruikt in garages, werkplaatsen, fitnessruimtes en op plaatsen waar veel gelopen wordt. Wij bekijken graag met u welke uitvoering bij uw ruimte past.",
-  },
-  "vloerbekleding-coco": {
-    subtitle: "Kokosmatten: natuurlijk en stevig",
-    intro:
-      "Kokos is een natuurlijke, stevige vezel die zand en vuil goed uit schoenen borstelt. Daarom wordt kokos vaak gebruikt voor deurmatten en in de inkom. Een kokosmat kan ook op maat gesneden worden, bijvoorbeeld om precies in een matkuil te passen.",
-  },
-  "vloerbekleding-antivuilmatten": {
-    subtitle: "Antivuilmatten die vuil aan de deur houden",
-    intro:
-      "Een groot deel van het vuil in een woning of gebouw komt binnen via de schoenen. Een goede antivuilmat aan de ingang vangt zand, vuil en vocht op en beschermt zo uw vloer en tapijt. Geschikt voor woningen, winkels, kantoren en horeca.",
-  },
-  "vloerbekleding-benodigdheden": {
-    subtitle: "Benodigdheden voor het leggen en afwerken van vloeren",
-    intro:
-      "Een vloer is pas af met de juiste afwerking. Hier vindt u benodigdheden voor het leggen, afwerken en onderhouden van vloerbekleding. Twijfelt u wat u nodig hebt voor uw vloer, vraag het ons dan in de winkel in Ninove; wij helpen u graag verder.",
-  },
-
-  /* ── Behang ───────────────────────────────────────────────────────── */
-  "behang-effen": {
-    subtitle: "Effen behang met structuur voor een rustige wand",
-    intro:
-      "Effen behang brengt rust in een ruimte en vormt een mooie achtergrond voor uw meubels, gordijnen en kunst. Door de structuur, van linnenlook tot textiel of natuurlijke materialen, krijgt een effen wand toch diepte en karakter. Bij ESTAhome en Origin Wallcoverings vindt u een ruime keuze.",
-  },
-  "behang-bloemen": {
-    subtitle: "Bloemenbehang voor warmte en beweging",
-    intro:
-      "Een bloemenmotief brengt warmte, kleur en beweging op de muur. Van fijne, romantische bloemetjes tot grote botanische dessins: kies de schaal in verhouding tot de ruimte. In een slaapkamer, toilet of eethoek zorgt bloemenbehang voor een uitgesproken, gezellige sfeer.",
-  },
-  "behang-streep": {
-    subtitle: "Gestreept behang voor ritme en hoogte",
-    intro:
-      "Strepen brengen ritme in een ruimte en spelen met de verhoudingen. Verticale strepen laten een plafond hoger lijken, horizontale strepen verbreden een smalle gang of kamer optisch. Kies fijne of ton-sur-tonstrepen voor een rustig effect, of brede strepen in contrast voor een uitgesproken accentwand.",
-  },
-  "behang-jeugd-jongens": {
-    subtitle: "Jeugdbehang voor jongenskamers",
-    intro:
-      "Een kinderkamer groeit mee met uw kind. Met jeugdbehang met avontuurlijke motieven, dieren, voertuigen of grafische patronen geeft u de kamer een eigen karakter. Behang één wand met een uitgesproken motief en houd de andere wanden rustig; zo blijft de kamer ook later nog mooi.",
-  },
-  "behang-jeugd-meisjes": {
-    subtitle: "Jeugdbehang voor meisjeskamers",
-    intro:
-      "Met jeugdbehang geeft u een kinderkamer een eigen, persoonlijke sfeer. Denk aan zachte bloemen, dieren, sterren of speelse patronen. Kies een motief dat uw kind nu graag ziet, maar dat over een paar jaar nog steeds mooi is, bijvoorbeeld op één accentwand.",
-  },
-  "behang-baby": {
-    subtitle: "Babybehang voor een rustige, zachte kamer",
-    intro:
-      "In een babykamer staat rust voorop. Zachte kleuren, kleine motieven en speelse dessins zorgen voor een warme, kalme sfeer. Kies bij voorkeur een behang dat eenvoudig te onderhouden is, zodat een vlekje geen probleem vormt. Wij adviseren u graag in onze winkel in Ninove.",
   },
 };

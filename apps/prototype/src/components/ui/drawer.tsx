@@ -1,20 +1,38 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { vergrendelPagina } from "@/lib/site/scroll";
+import { useTerugSluit } from "@/lib/site/terug";
 import { Icon } from "./icon";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 /**
+ * De tweede tik van een dubbeltik op de knop die het paneel opende, telt niet: noch op de achtergrond,
+ * noch op een knop die daar net verschijnt. Enkel zo lang, en enkel op die plaats: wie meteen ergens
+ * anders tikt (een afdeling in het menu), bedoelt dat.
+ */
+const DUBBELTIK_MS = 400;
+const DUBBELTIK_PX = 40;
+
+/** Waar de klant het laatst op de knop duwde. Het paneel zelf bestaat dan nog niet, vandaar op het venster. */
+let laatsteDruk: { x: number; y: number } | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", (e) => (laatsteDruk = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
+}
+
+/**
  * Zijpaneel (filters, varianten, mobiel menu, winkelmand).
  * Toegankelijk: role=dialog + aria-modal, benoemd via de titel, focus gaat naar het
  * paneel en terug naar de opener, Escape en klik op de achtergrond sluiten, de pagina
- * scrolt niet mee, Tab en Shift+Tab blijven binnen het paneel.
+ * scrolt niet mee, Tab en Shift+Tab blijven binnen het paneel. De terugknop sluit het paneel en
+ * verlaat de pagina niet (lib/site/terug.ts).
  *
  * Opbouw: kop (vast) · inhoud (scrolt) · voet (vast). Het paneel is altijd zo hoog als het
- * zichtbare scherm: de kop en de voet blijven in beeld, hoe lang de inhoud ook is.
+ * zichtbare scherm: de kop en de voet blijven in beeld, hoe lang de inhoud ook is. Op een heel laag
+ * scherm (sterk ingezoomd, of grote letters: vandaar rem) is daar geen plaats voor en scrolt het hele paneel.
+ * Daartussen houdt de inhoud altijd een strook over (6rem) en scrolt de rest mee.
  */
 export function Drawer({
   open,
@@ -26,6 +44,7 @@ export function Drawer({
   footer,
   width = "w-[min(100vw,440px)]",
   closeLabel = "Sluiten",
+  houdAdres,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,20 +56,22 @@ export function Drawer({
   footer?: ReactNode;
   width?: string;
   closeLabel?: string;
+  /** Het adres dat de inhoud vroeg (filters, met router.replace), anders null: "terug" laat die keuze dan staan. */
+  houdAdres?: () => string | null;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   const titleId = useId();
   const statusId = useId();
   const closeRef = useRef(onClose);
-  const geopendOp = useRef(0);
+  const geopend = useRef<{ op: number; druk: typeof laatsteDruk }>({ op: 0, druk: null });
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
-    geopendOp.current = performance.now();
+    geopend.current = { op: performance.now(), druk: laatsteDruk };
     opener.current = document.activeElement;
     const ontgrendel = vergrendelPagina();
     const t = window.setTimeout(() => panel.current?.focus(), 10);
@@ -89,6 +110,14 @@ export function Drawer({
     };
   }, [open]);
 
+  const terug = useTerugSluit(open, onClose, houdAdres);
+  const isDubbeltik = (e: ReactMouseEvent) => {
+    const { op, druk } = geopend.current;
+    // Enter en spatie geven detail 0: het toetsenbord werkt meteen.
+    if (e.detail === 0 || performance.now() - op >= DUBBELTIK_MS) return false;
+    return !druk || Math.hypot(e.clientX - druk.x, e.clientY - druk.y) <= DUBBELTIK_PX;
+  };
+
   if (!open || typeof document === "undefined") return null;
 
   return createPortal(
@@ -96,8 +125,7 @@ export function Drawer({
     <div className="fixed inset-0 z-[80] overflow-hidden">
       <div
         className="absolute inset-0 bg-ink/40 motion-safe:animate-dim"
-        // De tweede klik van een dubbelklik op de knop die het paneel opende, valt op deze achtergrond: die sluit niet.
-        onClick={() => performance.now() - geopendOp.current > 400 && onClose()}
+        onClick={(e) => !isDubbeltik(e) && onClose()}
         aria-hidden="true"
       />
       <div
@@ -107,10 +135,18 @@ export function Drawer({
         aria-labelledby={title !== undefined ? titleId : undefined}
         aria-describedby={status !== undefined ? statusId : undefined}
         tabIndex={-1}
+        onClickCapture={(e) => {
+          if (isDubbeltik(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          terug.onClickCapture(e);
+        }}
         // Hoogte: het vaste kader (inset-0) volgt het zichtbare scherm, ook als de adresbalk van een
         // telefoon in- of uitschuift. De bovengrens van 100dvh is gedeeld door de sitezoom: op desktop
         // staat de site op zoom 0.9 (globals.css) en een kale 100dvh kwam daardoor maar tot 90% van het scherm.
-        className={`absolute inset-y-0 flex h-full max-h-[calc(100dvh/var(--site-zoom,1))] flex-col bg-white outline-none ${width} ${
+        className={`absolute inset-y-0 flex h-full max-h-[calc(100dvh/var(--site-zoom,1))] flex-col overflow-y-auto bg-white outline-none ${width} ${
           side === "right"
             ? "right-0 shadow-[var(--shadow-drawer)] motion-safe:animate-lade-rechts"
             : "left-0 shadow-[12px_0_40px_-12px_rgb(19_12_12/0.25)] motion-safe:animate-lade-links"
@@ -123,7 +159,7 @@ export function Drawer({
                 {title}
               </h2>
               {status !== undefined && (
-                <div id={statusId} role="status" className="mt-0.5 min-h-5 text-[13px] leading-5">
+                <div id={statusId} role="status" className="mt-0.5 min-h-5 text-klein leading-5">
                   {status}
                 </div>
               )}
@@ -133,7 +169,7 @@ export function Drawer({
             </button>
           </div>
         )}
-        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${footer ? "" : "pb-[env(safe-area-inset-bottom)]"}`}>{children}</div>
+        <div className={`relative min-h-[6rem] flex-1 overflow-y-auto overscroll-contain [@media(max-height:21.25rem)]:flex-none [@media(max-height:21.25rem)]:overflow-visible ${footer ? "" : "pb-[env(safe-area-inset-bottom)]"}`}>{children}</div>
         {footer && <div className="shrink-0 border-t border-line bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">{footer}</div>}
       </div>
     </div>,

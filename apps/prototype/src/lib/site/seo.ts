@@ -4,6 +4,7 @@
  * krijgt een Product zonder Offer.
  */
 import type { CategoryNode, Product, SalesUnit } from "@/lib/catalog/types";
+import { viaOfferte } from "@/lib/catalog/product";
 import { normalize } from "@/lib/catalog/tekst";
 import { routes } from "@/lib/routes";
 import { SITE } from "./config";
@@ -55,7 +56,7 @@ export function productMetaTitle(p: Product, all: Product[]): string {
 export function productMetaDescription(p: Product): string | undefined {
   const wat = `${productKern(p)}${p.brand ? ` van ${p.brand}` : ""}`;
   const tekst = normalize(p.description).includes(normalize(p.title)) ? p.description : `${wat}. ${p.description}`.trim();
-  const actie = p.pricing === "fixed" ? "Bestel online of vraag advies in onze winkel in Ninove." : "Vraag een offerte aan of kom langs in onze winkel in Ninove.";
+  const actie = p.pricing === "fixed" && !viaOfferte(p) ? "Bestel online of vraag advies in onze winkel in Ninove." : "Vraag een offerte aan of kom langs in onze winkel in Ninove.";
   // Korte beschrijving: de oproep erbij, maar enkel als die er volledig bij past.
   const metActie = `${tekst.replace(/[.\s]*$/, ".")} ${actie}`;
   return metaDescription(metActie.length <= 155 ? metActie : tekst);
@@ -100,7 +101,7 @@ export function localBusinessJsonLd() {
     },
     openingHoursSpecification: SITE.openingHours.map((o) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: o.days, opens: o.opens, closes: o.closes })),
     hasMap: SITE.mapsUrl,
-    areaServed: "Ninove en de Denderstreek",
+    areaServed: "Ninove en de ruime Denderstreek",
     sameAs: SITE.social.map((s) => s.href),
   };
 }
@@ -127,7 +128,7 @@ const PRIJS_PER: Partial<Record<SalesUnit, { code: string; tekst: string }>> = {
 
 function offers(p: Product) {
   const geprijsd = p.variants.filter((v) => v.price && v.price.amount.amount > 0);
-  if (p.pricing !== "fixed" || geprijsd.length === 0) return undefined;
+  if (p.pricing !== "fixed" || viaOfferte(p) || geprijsd.length === 0) return undefined;
   const bedragen = geprijsd.map((v) => v.price!.amount.amount);
   const [laag, hoog] = [Math.min(...bedragen), Math.max(...bedragen)];
   const per = PRIJS_PER[geprijsd[0].price!.unit];

@@ -7,7 +7,7 @@ import { CartUiProvider } from "@/components/commerce/cart-ui";
 import { CookieMelding } from "@/components/consent/cookie-melding";
 import { analyticsStand, SHOPIFY_VALUTA, shopifyI18n } from "@/lib/shopify/hydrogen";
 import { VloeiendeAnkers } from "@/components/ui/vloeiende-ankers";
-import { gratisVerzendingVanaf } from "@/lib/inhoud/verzending";
+import { levertarieven } from "@/lib/inhoud/verzending";
 import { SITE } from "@/lib/site/config";
 import { BEELD } from "@/data/beelden";
 import "./globals.css";
@@ -18,7 +18,7 @@ const fraunces = Fraunces({ subsets: ["latin"], axes: ["SOFT", "WONK", "opsz"], 
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
-  title: { default: "Brunic Ninove — gordijnen op maat, behang, vinyl, vasttapijt & tapijten", template: "%s · Brunic Ninove" },
+  title: { default: "Gordijnen, behang, vinyl en vasttapijt · Brunic Ninove", template: "%s · Brunic Ninove" },
   description: SITE.description,
   applicationName: SITE.name,
   openGraph: {
@@ -68,7 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </Suspense>
         )}
         <VloeiendeAnkers />
-        <CartUiProvider gratisVerzendingVanaf={await gratisVerzendingVanaf()}>{children}</CartUiProvider>
+        <CartUiProvider tarieven={await levertarieven()}>{children}</CartUiProvider>
       </body>
     </html>
   );

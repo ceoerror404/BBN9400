@@ -2,11 +2,13 @@
  * Ondertitel, intro en foto per categorie: metaobject `categorie_inhoud` ("Categorie | Tekst
  * en foto"), gekoppeld aan de Shopify-collectie. Een leeg veld valt terug op wat de
  * catalogus al heeft (src/data/categorie-teksten.ts, collectiebeschrijving, categoriebeeld).
+ * Ook een veld waarin nog letterlijk een vroegere standaard van de site staat, telt als leeg.
  */
 import { cache } from "react";
 import type { CategoryNode, ImageRef } from "@/lib/catalog/types";
 import { SHOPIFY_HOOFDCOLLECTIE } from "@/data/shopify-bron";
 import { metaobjecten } from "./shopify";
+import { isVroegereFoto } from "./vroeger";
 
 type CategorieInhoud = { subtitle?: string; intro?: string; image?: ImageRef };
 
@@ -14,7 +16,13 @@ const perCollectie = cache(async (): Promise<Map<string, CategorieInhoud>> => {
   const out = new Map<string, CategorieInhoud>();
   for (const m of (await metaobjecten("categorie_inhoud")) ?? []) {
     const handle = m.collectie("collectie");
-    if (handle) out.set(handle, { subtitle: m.tekst("ondertitel"), intro: m.tekst("intro"), image: m.beeld("foto", m.tekst("beheernaam") ?? "") });
+    if (!handle) continue;
+    const foto = m.beeld("foto", m.tekst("beheernaam") ?? "");
+    out.set(handle, {
+      subtitle: undefined, // voorbeeld: enkel de aanbevolen teksten
+      intro: undefined,
+      image: foto && !isVroegereFoto(foto) ? foto : undefined,
+    });
   }
   return out;
 });

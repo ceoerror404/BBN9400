@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { catalog } from "@/lib/catalog/repository";
 import { toCard } from "@/lib/catalog/view";
-import { imagesForVariant, variantLabel } from "@/lib/catalog/product";
+import { imagesForVariant, standaardVariant, variantLabel, viaOfferte } from "@/lib/catalog/product";
 import type { Availability, Product } from "@/lib/catalog/types";
 import { storefront } from "@/lib/shopify/storefront";
+import { keuzeInWoorden } from "@/components/product/keuze";
 
 /** Gelijk aan de bovengrens van de winkelmand (lib/store/stores.ts) en de kassa. */
 const MAX = 100;
@@ -27,7 +28,7 @@ const kortId = (gid: string) => gid.split("/").pop() ?? gid;
 async function liveBeschikbaarheid(productIds: string[]): Promise<Map<string, Availability> | null> {
   if (productIds.length === 0) return new Map();
   try {
-    const { nodes } = await storefront<{ nodes: LiveNode[] }>(LIVE, { ids: productIds.map((id) => `gid://shopify/Product/${id}`) });
+    const { nodes } = await storefront<{ nodes: LiveNode[] }>(LIVE, { ids: productIds.map((id) => `gid://shopify/Product/${id}`) }, { timeoutMs: 5000 });
     const status = new Map<string, Availability>();
     nodes.forEach((n, i) => {
       if (!n) status.set(`product:${productIds[i]}`, "uitverkocht");
@@ -63,17 +64,27 @@ export async function GET(req: Request) {
     {
       products: products.map((p) => {
         const card = toCard(p);
-        // De winkelmand toont de foto van de gekozen uitvoering (bv. de juiste kleur); enkel meegestuurd als ze afwijkt van de kaartfoto.
+        // De winkelmand toont de foto van de gekozen uitvoering (bv. de juiste kleur); enkel meegestuurd als ze afwijkt van de kaartfoto. null = deze kleur heeft geen foto: dan ook geen kaartfoto, want die is van een andere kleur.
         const eigenFoto = (v: Product["variants"][number]) => {
           const src = imagesForVariant(p, v)[0]?.src;
-          return src && src !== card.image?.src ? { image: src } : {};
+          if (!src) return { image: null };
+          return src !== card.image?.src ? { image: src } : {};
+        };
+        // Enkel als ze anders is dan het label: een kleur met enkel een nummer, of rolgoed, waar de breedte apart staat.
+        const keuze = (v: Product["variants"][number]) => {
+          const tekst = keuzeInWoorden(p, v);
+          return tekst !== variantLabel(v) ? { keuze: tekst } : {};
         };
         return {
           card,
           unit: p.variants.find((v) => v.price)?.price?.unit ?? "stuk",
           quantity: p.quantity,
           pricing: p.pricing,
-          variants: p.variants.map((v) => ({ id: v.id, sku: v.sku, label: variantLabel(v), price: v.price, availability: beschikbaarheid(p, v), ...eigenFoto(v) })),
+          ...(viaOfferte(p) ? { viaOfferte: true } : {}),
+          leverklasse: p.leverklasse,
+          ...(p.rol ? { rol: p.rol } : {}),
+          standaardId: standaardVariant(p)?.id,
+          variants: p.variants.map((v) => ({ id: v.id, sku: v.sku, label: variantLabel(v), ...keuze(v), price: v.price, availability: beschikbaarheid(p, v), ...(v.rolCm ? { rolCm: v.rolCm } : {}), ...eigenFoto(v) })),
           ...(p.aliases ? { aliases: p.aliases } : {}),
         };
       }),

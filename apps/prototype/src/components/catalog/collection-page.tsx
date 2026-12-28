@@ -1,34 +1,31 @@
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { ListingData } from "@/lib/catalog/listing";
-import type { ImageRef } from "@/lib/catalog/types";
 import type { FacetLabelMap } from "@/lib/catalog/filters";
+import { SITE } from "@/lib/site/config";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { Carousel } from "@/components/ui/carousel";
-import { productCount } from "@/lib/catalog/product";
-import { ImageSlot } from "@/components/ui/image-slot";
 import { CategoryHeader } from "./category-header";
 import { ProductListing } from "./product-listing";
+import { SubcategoryStrip, type Ingang } from "./subcategory-strip";
 
 /**
- * Gedeelde template voor samengestelde lijsten (Aanbiedingen, Nieuw binnen) — de lijst
- * wordt op de server gefilterd en gepagineerd (lib/catalog/listing.ts):
- * titel, strook met categoriekaartjes als snelle filter, productlijst (referentie:
- * "Promotions").
+ * Gedeelde template voor samengestelde lijsten (Aanbiedingen, Nieuw binnen): titel, een lage strook met
+ * de afdelingen als snelle filter, en de productlijst. De lijst wordt op de server gefilterd en
+ * gepagineerd (lib/catalog/listing.ts).
  */
 export function CollectionPage({
   title,
   intro,
   listing,
-  categoryChips,
+  afdelingen,
   promo,
   emptyState,
   facetLabels,
 }: {
   title: string;
-  intro: string;
+  intro?: string;
   listing: ListingData;
-  categoryChips: { name: string; href: string; image?: ImageRef; count: number }[];
+  afdelingen: Ingang[];
   promo?: ReactNode;
   emptyState?: ReactNode;
   facetLabels?: FacetLabelMap;
@@ -37,30 +34,30 @@ export function CollectionPage({
     <div className="shell-inset">
       <Breadcrumbs items={[{ label: title }]} />
       <CategoryHeader title={title} intro={intro} />
-      {categoryChips.length > 1 && (
-        <div className="mt-6">
-          <Carousel label="Per categorie" itemClassName="w-[132px] md:w-[144px]" gap="gap-3">
-            {categoryChips.map((c, i) => (
-              <Link
-                key={c.href}
-                href={c.href}
-                scroll={false}
-                className="flex h-[200px] flex-col items-center gap-3 rounded-[var(--radius-pill)] bg-cloud p-3 text-center transition-colors hover:bg-mist"
-              >
-                <ImageSlot src={c.image?.src} alt="" tone={i} className="aspect-square w-full rounded-2xl" />
-                <span className="text-[13px] leading-tight">
-                  {c.name}
-                  <span className="block text-[11px] text-ink-60">{productCount(c.count)}</span>
-                </span>
-              </Link>
-            ))}
-          </Carousel>
-        </div>
-      )}
-      <div className="mt-6">
-        <Suspense>
-          <ProductListing data={listing} promo={promo} emptyState={emptyState} showOffersToggle={false} facetLabels={facetLabels} />
-        </Suspense>
+      {afdelingen.length > 1 && <SubcategoryStrip items={afdelingen} label="Per afdeling" />}
+      <ProductListing data={listing} promo={promo} emptyState={emptyState} showOffersToggle={false} facetLabels={facetLabels} />
+    </div>
+  );
+}
+
+/** Een lijst waar vandaag niets in staat: zeg het gewoon en toon waar de klant wel verder kan. */
+export function LegeCollectie({ titel, links }: { titel: string; links: { href: string; label: string }[] }) {
+  return (
+    <div className="my-6 rounded-[var(--radius-tile)] bg-sand px-5 py-8 sm:px-8">
+      <p className="text-lg font-semibold">{titel}</p>
+      <p className="mt-1 text-ink-80">
+        Zoekt u iets bepaalds? Bel ons op{" "}
+        <a href={SITE.phone.href} className="whitespace-nowrap font-medium text-ink underline underline-offset-2">
+          {SITE.phone.display}
+        </a>
+        .
+      </p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {links.map((l) => (
+          <Link key={l.href} href={l.href} className="btn btn-outline">
+            {l.label}
+          </Link>
+        ))}
       </div>
     </div>
   );

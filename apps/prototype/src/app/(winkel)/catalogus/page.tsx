@@ -2,80 +2,82 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { catalog } from "@/lib/catalog/repository";
 import { categoryImage } from "@/lib/catalog/imagery";
+import { categorieDoel } from "@/lib/catalog/menu-data";
 import { visibleChildren } from "@/lib/catalog/tree";
+import { waardeId } from "@/lib/catalog/filters";
 import { routes } from "@/lib/routes";
 import { productCount } from "@/lib/catalog/product";
+import { STREEK } from "@/lib/site/teksten";
+import { EXTRA_INGANGEN } from "@/data/categories";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
+import { ImageSlot } from "@/components/ui/image-slot";
 import { CategoryHeader } from "@/components/catalog/category-header";
-import { CategoryTile } from "@/components/catalog/category-tile";
-import { Icon } from "@/components/ui/icon";
 
 export const metadata: Metadata = {
-  title: "Catalogus",
-  description: "Gordijnen & stoffen, behang, vloerbekleding en tapijten van Brunic in Ninove — met advies, opmeting en plaatsing.",
+  title: "Catalogus: behang, vloeren en stoffen",
+  description: "Kies een afdeling: gordijnen en stoffen, behang, vloerbekleding of tapijten. Veel producten bestelt u online. Voor de andere vraagt u een offerte.",
   alternates: { canonical: "/catalogus" },
 };
 
-/** Toegang tot de webshop: alle hoofdcategorieën + hun volledige onderverdeling. */
+/** Toegang tot de webshop: alle hoofdcategorieën, elk met haar volledige onderverdeling eronder. */
 export default async function CatalogPage() {
   const tree = await catalog.getTree();
-  const roots = tree.roots.filter((r) => !r.hidden);
-  const tiles = await Promise.all(roots.map(async (r) => ({ node: r, image: await categoryImage(r), count: (await catalog.getProductsInCategory(r.id)).length })));
+  const afdelingen = await Promise.all(
+    tree.roots
+      .filter((r) => !r.hidden)
+      .map(async (node) => {
+        const products = await catalog.getProductsInCategory(node.id);
+        const extra = (EXTRA_INGANGEN[node.id] ?? [])
+          .filter((x) => products.some((p) => p.facets.type?.some((t) => waardeId(t) === x.type)))
+          .map((x) => ({ href: `${routes.category(node)}?type=${x.type}`, name: x.naam, onder: [] }));
+        const kinderen = await Promise.all(visibleChildren(node).map(async (c) => ({ href: await categorieDoel(c), name: c.name, onder: visibleChildren(c).map((g) => ({ href: routes.category(g), name: g.name })) })));
+        return {
+          node,
+          image: await categoryImage(node),
+          count: products.length,
+          links: [...kinderen, ...extra],
+        };
+      }),
+  );
 
   return (
     <div className="shell-inset">
       <Breadcrumbs items={[{ label: "Catalogus" }]} />
-      <CategoryHeader
-        title="Catalogus"
-        intro="Ontdek het assortiment van Brunic: gordijnstoffen en vitrages, behang en wandbekleding, vasttapijt en tapijten van merken die wij al jaren vertrouwen. Veel producten krijgt u op maat, met plaatsing als u dat wenst — vraag vrijblijvend een offerte of kom langs in onze winkel in Ninove."
+      <CategoryHeader title="Catalogus" intro={`Vinyl bestelt u online, net als het meeste behang en de meeste vasttapijten en vloerkleden. Voor gordijnen op maat en raamdecoratie maken wij een offerte. Wij komen gratis opmeten ${STREEK}.`}
+        introKort={`Vinyl bestelt u online, net als het meeste behang en de meeste vasttapijten en vloerkleden. Wij komen gratis opmeten ${STREEK}.`}
       />
 
-      <div className="mt-6 grid grid-cols-2 gap-1 lg:grid-cols-3">
-        {tiles.map(({ node, image }, i) => (
-          <CategoryTile key={node.id} href={routes.category(node)} title={node.name} image={image} tone={i} size="lg" className="aspect-[4/5] md:aspect-[4/3]" />
+      <ul role="list" className="mt-3 grid gap-x-3 gap-y-10 sm:grid-cols-2 lg:gap-x-4 xl:grid-cols-4">
+        {afdelingen.map(({ node, image, count, links }, i) => (
+          <li key={node.id}>
+            <Link href={routes.category(node)} className="group block">
+              <ImageSlot src={image?.src} alt="" tone={i} priority={i < 2} sizes="(min-width: 1280px) 25vw, (min-width: 640px) 50vw, 100vw" className="aspect-[2/1] w-full rounded-[var(--radius-field)] sm:aspect-[3/2]" />
+              <h2 className="titel-klein mt-3 group-hover:underline group-hover:underline-offset-4">{node.name}</h2>
+              <p className="text-klein text-ink-60">{productCount(count)}</p>
+            </Link>
+            <ul role="list" className="mt-2">
+              {links.map((l) => (
+                <li key={l.href} className="border-t border-line first:border-t-0">
+                  <Link href={l.href} className="flex min-h-11 items-center hover:underline hover:underline-offset-2">
+                    {l.name}
+                  </Link>
+                  {l.onder.length > 0 && (
+                    <ul role="list" className="pb-2 pl-4">
+                      {l.onder.map((g) => (
+                        <li key={g.href}>
+                          <Link href={g.href} className="flex min-h-11 items-center text-ink-80 hover:underline hover:underline-offset-2">
+                            {g.name}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </li>
         ))}
-      </div>
-
-      <section aria-labelledby="alle-categorieen" className="mt-16">
-        <h2 id="alle-categorieen" className="section-title">
-          Alle categorieën
-        </h2>
-        <div className="mt-10 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-          {tiles.map(({ node, count }) => (
-            <div key={node.id}>
-              <div className="flex items-baseline justify-between gap-3 border-b border-line pb-3">
-                <Link href={routes.category(node)} className="text-lg font-semibold hover:underline">
-                  {node.name}
-                </Link>
-                <span className="text-[13px] text-ink-60">{productCount(count)}</span>
-              </div>
-              <ul role="list" className="mt-4 space-y-3">
-                {visibleChildren(node).map((c) => (
-                  <li key={c.id}>
-                    <Link href={routes.category(c)} className="font-medium hover:underline">
-                      {c.name}
-                    </Link>
-                    {visibleChildren(c).length > 0 && (
-                      <ul role="list" className="mt-2 space-y-1.5 border-l border-line pl-4">
-                        {visibleChildren(c).map((g) => (
-                          <li key={g.id}>
-                            <Link href={routes.category(g)} className="text-[14px] text-ink-80 hover:text-ink hover:underline">
-                              {g.name}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <Link href={routes.category(node)} className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-medium hover:underline">
-                Alles in {node.name} <Icon name="arrowRight" size={18} />
-              </Link>
-            </div>
-          ))}
-        </div>
-      </section>
+      </ul>
     </div>
   );
 }

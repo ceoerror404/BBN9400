@@ -42,7 +42,7 @@ export function Collapsible({ children, collapsedHeight = 260 }: { children: Rea
           }}
           aria-expanded={open}
           aria-controls={id}
-          className="mt-2 inline-flex items-center gap-2 border-b-2 border-ink py-2 text-[14px] font-medium"
+          className="mt-2 inline-flex min-h-11 items-center gap-2 text-klein font-medium underline decoration-2 underline-offset-[6px]"
         >
           {open ? "Minder lezen" : "Meer lezen"}
           <Icon name="chevronDown" size={18} className={open ? "rotate-180" : ""} />

@@ -2,60 +2,20 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { ImageSlot } from "@/components/ui/image-slot";
 import { Price } from "@/components/catalog/price";
 import type { Zoeksuggesties } from "@/lib/zoeken/zoeken";
 import { routes } from "@/lib/routes";
+import { useVroegGetypt } from "@/lib/site/vroeg";
 
 /** Vanaf zoveel tekens vraagt het veld suggesties op. */
 const MIN_TEKENS = 2;
 /** Wachttijd na de laatste toetsaanslag (ms): wie doortypt, stuurt geen verzoek per letter. */
 const VERTRAGING = 220;
 
-/** Vaste uitnodiging in het veld: voor schermlezers, zonder JavaScript en bij "minder beweging". */
 const PLACEHOLDER = "Zoek een product of categorie";
-/** In een leeg veld typt de site deze uitnodigingen om de beurt; het gedeelde begin blijft staan. */
-const UITNODIGINGEN = ["Zoek een product", "Zoek een categorie"];
-/** Tempo van de typende uitnodiging (ms): per getypte letter, per gewiste letter, rust bij een volledige zin. */
-const TYPEN = 85;
-const WISSEN = 40;
-const RUST = 2200;
-
-/**
- * Typende uitnodiging over het lege zoekveld: "Zoek een product", dan "Zoek een categorie", telkens
- * letter per letter. Ze vertrekt van de vaste placeholder, zodat er bij het laden niets verspringt.
- * Puur decoratief (aria-hidden): de echte placeholder blijft onzichtbaar in het veld staan.
- */
-function TypendeUitnodiging() {
-  const [tekst, setTekst] = useState(PLACEHOLDER);
-  const [beurt, setBeurt] = useState(0);
-  const doel = UITNODIGINGEN[beurt % UITNODIGINGEN.length];
-  const rust = tekst === doel || tekst === PLACEHOLDER;
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    // Eerst wissen tot wat er staat het begin van de volgende zin is, dan verder typen.
-    const typen = doel.startsWith(tekst);
-    const t = window.setTimeout(
-      () => {
-        if (tekst === doel) setBeurt((b) => b + 1);
-        else setTekst(typen ? doel.slice(0, tekst.length + 1) : tekst.slice(0, -1));
-      },
-      rust ? RUST : typen ? TYPEN : WISSEN,
-    );
-    return () => window.clearTimeout(t);
-  }, [tekst, doel, rust]);
-
-  return (
-    // Zelfde plaats en lettergrootte als de tekst in het veld (rand + pl-12 links, pr-11 rechts).
-    <span aria-hidden="true" className="veldtekst pointer-events-none absolute inset-y-0 left-[49px] right-[45px] flex items-center text-sm text-ink-60 motion-reduce:hidden">
-      <span className="overflow-hidden text-ellipsis whitespace-pre">{tekst}</span>
-      <span className={`ml-px h-[1.2em] w-[1.5px] shrink-0 bg-ink-60 ${rust ? "animate-knipper" : ""}`} />
-    </span>
-  );
-}
 
 /**
  * Groot zoekveld met suggesties tijdens het typen. De suggesties komen van Shopify Predictive
@@ -63,14 +23,51 @@ function TypendeUitnodiging() {
  * pagina's. Enter of "Bekijk alle resultaten" opent de zoekpagina. Het paneel toont geen aantal:
  * Shopify geeft hier hoogstens tien suggesties, geen totaal.
  */
-export function SearchBox({ className = "" }: { className?: string }) {
-  const router = useRouter();
+export function SearchBox(props: Zoekveld) {
+  // Enkel op de zoekpagina begint het veld met de zoekterm uit het adres. Die pagina wordt per bezoek gemaakt, dus daar
+  // mag useSearchParams. Elders zou dat het veld uit de HTML van elke vooraf gebouwde pagina halen: op een trage gsm stond
+  // er dan 5 s geen zoekveld (RT-45). Beslist bij het laden en niet bij elke navigatie: zo blijft het hetzelfde veld.
+  const pathname = usePathname();
+  const [opZoekpagina] = useState(pathname === routes.search());
+  if (!opZoekpagina) return <Veld {...props} />;
+  return (
+    <Suspense fallback={<Veld {...props} />}>
+      <VeldMetTerm {...props} />
+    </Suspense>
+  );
+}
+
+function VeldMetTerm(props: Zoekveld) {
+  return <Veld {...props} begin={useSearchParams().get("q") ?? ""} />;
+}
+
+/** Meldt elk nieuw adres, met de zoekterm als het de zoekpagina is. Apart van het veld, om dezelfde reden als hierboven. */
+function VolgAdres({ onWissel }: { onWissel: (zoekterm: string | null) => void }) {
   const pathname = usePathname();
   const params = useSearchParams();
-  const [q, setQ] = useState(pathname === routes.search() ? (params.get("q") ?? "") : "");
+  const adres = `${pathname}?${params}`;
+  const vorig = useRef(adres);
+  const wissel = useEffectEvent(() => onWissel(pathname === routes.search() ? (params.get("q") ?? "") : null));
+  useEffect(() => {
+    if (vorig.current === adres) return;
+    vorig.current = adres;
+    wissel();
+  }, [adres]);
+  return null;
+}
+
+type Zoekveld = {
+  className?: string;
+  /** Computer: het paneel is breder dan het veld (enkel in de kop, waar links en rechts plaats is). */
+  uitsprong?: boolean;
+  /** Meldt of het paneel open staat: de kop klapt dan niet in. */
+  onPaneel?: (open: boolean) => void;
+};
+
+function Veld({ className = "", uitsprong = false, onPaneel, begin = "" }: Zoekveld & { begin?: string }) {
+  const router = useRouter();
+  const [q, setQ] = useState(begin);
   const [open, setOpen] = useState(false);
-  // Met de focus in het veld staat de uitnodiging stil: de vaste placeholder, zonder getyp naast de cursor.
-  const [inVeld, setInVeld] = useState(false);
   // Suggesties en fouten onthouden bij welke zoekterm ze horen: wat niet bij de huidige term hoort, telt als "nog bezig".
   const [resultaat, setResultaat] = useState<{ term: string; data: Zoeksuggesties } | null>(null);
   const [foutBij, setFoutBij] = useState<string | null>(null);
@@ -87,8 +84,15 @@ export function SearchBox({ className = "" }: { className?: string }) {
   const fout = zoekt && foutBij === term;
   const bezig = zoekt && !fout && resultaat?.term !== term;
   const data = zoekt && !fout ? resultaat?.data : undefined;
-  const leeg = Boolean(data) && !bezig && data!.products.length + data!.categories.length + data!.pages.length + data!.queries.length === 0;
-  const metZijkolom = Boolean(data) && data!.queries.length + data!.categories.length + data!.pages.length > 0;
+  const wegen = data
+    ? [
+        ...(data.opMaat ? [{ href: data.opMaat.href, naam: data.opMaat.title, uitleg: "Met opmeting" }] : []),
+        ...data.categories.map((c) => ({ href: c.href, naam: c.name, uitleg: c.trail })),
+        ...data.pages.map((p) => ({ href: p.href, naam: p.title, uitleg: "" })),
+      ].slice(0, 5)
+    : [];
+  const metZijkolom = Boolean(data) && data!.queries.length + wegen.length > 0;
+  const leeg = Boolean(data) && !bezig && !metZijkolom && data!.products.length === 0;
 
   /** Pijltoetsen: van het veld naar de suggesties en ertussen; vanaf de eerste terug naar het veld. */
   const moveFocus = (dir: 1 | -1) => {
@@ -125,7 +129,7 @@ export function SearchBox({ className = "" }: { className?: string }) {
     };
   }, [q, poging]);
 
-  // Sluiten bij klik buiten het veld en bij navigatie.
+  // Sluiten bij klik buiten het veld; bij navigatie: VolgAdres.
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
@@ -133,11 +137,10 @@ export function SearchBox({ className = "" }: { className?: string }) {
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, []);
-  useEffect(() => {
-    setOpen(false);
-    // Op de zoekpagina volgt het veld de actuele zoekterm (bv. na een klik op een suggestie).
-    if (pathname === routes.search()) setQ(params.get("q") ?? "");
-  }, [pathname, params]);
+  useVroegGetypt(input, q, (tekst, klaar) => {
+    setQ(tekst);
+    setOpen(!klaar);
+  });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,13 +150,24 @@ export function SearchBox({ className = "" }: { className?: string }) {
   };
 
   const showPanel = open && zoekt;
-  const typt = !q && !inVeld;
+  useEffect(() => {
+    onPaneel?.(showPanel);
+  }, [showPanel, onPaneel]);
   const melding = !showPanel ? "" : fout ? "De suggesties zijn tijdelijk niet beschikbaar." : bezig ? "Bezig met zoeken." : leeg ? `Geen suggesties voor ${term}.` : "Suggesties beschikbaar. Blader met de pijltjestoetsen.";
-  const rij = "block rounded-lg px-3 py-2.5 text-[15px] hover:bg-mist focus-visible:bg-mist";
+  const rij = "block rounded-[var(--radius-field)] px-3 py-2.5 text-[max(15px,var(--klein))] hover:bg-mist focus-visible:bg-mist";
 
   return (
-    <div ref={wrap} className={`relative ${className}`}>
-      <form role="search" onSubmit={submit} className="relative">
+    <div
+      ref={wrap}
+      className={`relative ${className}`}
+      // Tab voorbij de laatste suggestie: dicht, anders ligt het paneel over de navigatie. Zonder relatedTarget
+      // (klik naast een link, ander venster) blijft het open: een klik erbuiten sluit hierboven al.
+      onBlur={(e) => {
+        if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      {/* action en name: Enter werkt ook vóór de scripts er zijn. */}
+      <form role="search" action={routes.search()} onSubmit={submit} className="relative">
         <label htmlFor={`${panelId}-input`} className="sr-only">
           Zoeken in de catalogus
         </label>
@@ -161,6 +175,7 @@ export function SearchBox({ className = "" }: { className?: string }) {
         <input
           ref={input}
           id={`${panelId}-input`}
+          name="q"
           type="search"
           value={q}
           maxLength={120}
@@ -169,11 +184,9 @@ export function SearchBox({ className = "" }: { className?: string }) {
             setOpen(true);
           }}
           onFocus={() => {
-            setInVeld(true);
             if (focusZonderOpenen.current) focusZonderOpenen.current = false;
             else setOpen(true);
           }}
-          onBlur={() => setInVeld(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault(); // anders wist de browser het zoekveld
@@ -190,18 +203,12 @@ export function SearchBox({ className = "" }: { className?: string }) {
               }
             }
           }}
-          role="combobox"
-          aria-autocomplete="list"
           placeholder={PLACEHOLDER}
           autoComplete="off"
-          aria-expanded={showPanel}
-          aria-controls={`${panelId}-panel`}
           // Tekstgrootte op aanraakschermen: 16px via globals.css, anders zoomt iOS in bij focus.
-          // Terwijl de uitnodiging typt, is de echte placeholder doorzichtig (behalve bij "minder beweging").
-          // Bewust geen andere kleur of rand bij focus (vraag Alexander 23/11): de tekstcursor toont de focus.
-          className={`h-[46px] w-full text-ellipsis rounded-[var(--radius-field)] border border-line-strong/70 bg-mist pl-12 pr-11 text-sm outline-none [&::-webkit-search-cancel-button]:hidden ${typt ? "motion-safe:placeholder:text-transparent motion-reduce:placeholder:text-ink-60" : "placeholder:text-ink-60"}`}
+          // De voorbeeldtekst krimpt mee op een smal scherm of bij grote letters: zo blijft ze volledig leesbaar.
+          className="h-[46px] w-full text-ellipsis rounded-[var(--radius-field)] border border-line-strong bg-white pl-12 pr-11 placeholder-shown:pr-3 text-base placeholder:text-[min(1rem,4.6vw)] placeholder:text-ink-60 [&::-webkit-search-cancel-button]:hidden"
         />
-        {typt && <TypendeUitnodiging />}
         {q && (
           <button
             type="button"
@@ -209,13 +216,23 @@ export function SearchBox({ className = "" }: { className?: string }) {
               setQ("");
               input.current?.focus();
             }}
-            className="absolute right-1 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-full hover:bg-sand"
+            className="absolute right-0.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-sand"
             aria-label="Zoekterm wissen"
           >
             <Icon name="close" size={18} />
           </button>
         )}
       </form>
+
+      <Suspense>
+        <VolgAdres
+          onWissel={(zoekterm) => {
+            setOpen(false);
+            // Op de zoekpagina volgt het veld de actuele zoekterm (bv. na een klik op een suggestie).
+            if (zoekterm !== null) setQ(zoekterm);
+          }}
+        />
+      </Suspense>
 
       {/* Schermlezers horen wat er in het paneel gebeurt, ook terwijl de focus in het veld blijft. */}
       <p role="status" className="sr-only">
@@ -239,8 +256,8 @@ export function SearchBox({ className = "" }: { className?: string }) {
               input.current?.focus();
             }
           }}
-          id={`${panelId}-panel`}
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-[70vh] overflow-y-auto rounded-[var(--radius-tile)] bg-white p-4 shadow-[var(--shadow-pop)] ring-1 ring-line lg:-left-[110px] lg:-right-[260px] lg:p-5"
+          // Hoogstens tot de onderrand van het scherm, met de servicebalk en wat marge meegerekend (liggende gsm).
+          className={`absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-[min(70vh,max(160px,calc(100dvh/var(--site-zoom,1)-var(--header-h)-48px)))] overflow-y-auto overscroll-contain rounded-[var(--radius-tile)] bg-white p-4 shadow-[var(--shadow-pop)] ring-1 ring-line lg:p-5 ${uitsprong ? "lg:-left-[110px] lg:-right-[260px]" : ""}`}
         >
           {fout ? (
             <div className="py-6 text-center">
@@ -250,6 +267,8 @@ export function SearchBox({ className = "" }: { className?: string }) {
                 type="button"
                 data-suggestie
                 onClick={() => {
+                  // De knop verdwijnt: de focus gaat naar het veld, zodat Escape en de pijltjes blijven werken.
+                  input.current?.focus();
                   setFoutBij(null);
                   setPoging((p) => p + 1);
                 }}
@@ -263,20 +282,35 @@ export function SearchBox({ className = "" }: { className?: string }) {
           ) : leeg ? (
             <div className="py-6 text-center">
               <p className="font-medium">Geen suggesties voor “{term}”</p>
-              <p className="mt-1 text-ink-60">Probeer een ander woord, bv. rolgordijn, behang of tapijt.</p>
+              <p className="mt-1 text-ink-60">Probeer een ander woord, bijvoorbeeld rolgordijn, behang of tapijt.</p>
             </div>
           ) : (
             // Tijdens het ophalen blijven de vorige suggesties gedimd staan: het paneel verspringt niet bij elke letter.
-            <div className={`grid gap-6 transition-opacity duration-150 motion-reduce:transition-none ${metZijkolom ? "lg:grid-cols-[1fr_1.4fr]" : ""} ${bezig ? "opacity-50" : ""}`}>
+            <div className={`grid grid-cols-1 gap-6 transition-opacity duration-150 motion-reduce:transition-none ${metZijkolom && uitsprong ? "lg:grid-cols-[1fr_1.4fr]" : ""} ${bezig ? "opacity-50" : ""}`}>
               {metZijkolom && (
-                <div className="space-y-5">
+                <div className="min-w-0 space-y-5">
+                  {wegen.length > 0 && (
+                    <div>
+                      <p className="mb-2 text-lg font-medium">Afdelingen en diensten</p>
+                      <ul role="list">
+                        {wegen.map((w) => (
+                          <li key={w.href}>
+                            <Link href={w.href} onClick={() => setOpen(false)} data-suggestie className={rij}>
+                              <span className="font-medium">{w.naam}</span>
+                              {w.uitleg && <span className="block text-klein text-ink-60">{w.uitleg}</span>}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {data.queries.length > 0 && (
                     <div>
                       <p className="mb-2 text-lg font-medium">Suggesties</p>
                       <ul role="list">
                         {data.queries.map((s) => (
                           <li key={s}>
-                            <Link href={routes.search(s)} data-suggestie className={`${rij} flex items-center gap-2`}>
+                            <Link href={routes.search(s)} onClick={() => setOpen(false)} data-suggestie className={`${rij} flex items-center gap-2`}>
                               <Icon name="search" size={16} className="shrink-0 text-ink-60" />
                               {s}
                             </Link>
@@ -285,41 +319,12 @@ export function SearchBox({ className = "" }: { className?: string }) {
                       </ul>
                     </div>
                   )}
-                  {data.categories.length > 0 && (
-                    <div>
-                      <p className="mb-2 text-lg font-medium">Categorieën</p>
-                      <ul role="list">
-                        {data.categories.map((c) => (
-                          <li key={c.id}>
-                            <Link href={c.href} data-suggestie className={rij}>
-                              <span className="font-medium">{c.name}</span>
-                              {c.trail && <span className="block text-xs text-ink-60">{c.trail}</span>}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {data.pages.length > 0 && (
-                    <div>
-                      <p className="mb-2 text-lg font-medium">Pagina’s</p>
-                      <ul role="list">
-                        {data.pages.map((p) => (
-                          <li key={p.href}>
-                            <Link href={p.href} data-suggestie className={`${rij} font-medium`}>
-                              {p.title}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
                 </div>
               )}
-              <div>
-                <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <p className="text-lg font-medium">Producten</p>
-                  <Link href={routes.search(term)} data-suggestie className="btn btn-outline btn-sm">
+                  <Link href={routes.search(term)} onClick={() => setOpen(false)} data-suggestie className="btn btn-outline btn-sm">
                     Bekijk alle resultaten <Icon name="chevronRight" size={16} />
                   </Link>
                 </div>
@@ -327,10 +332,10 @@ export function SearchBox({ className = "" }: { className?: string }) {
                 <ul role="list" className="space-y-1">
                   {data.products.map((p) => (
                     <li key={p.id}>
-                      <Link href={routes.product(p.slug)} data-suggestie className="flex items-center gap-4 rounded-xl p-2 hover:bg-mist focus-visible:bg-mist">
-                        <ImageSlot src={p.image?.src} alt="" sizes="96px" className="aspect-[4/3] w-24 shrink-0 rounded-xl" />
+                      <Link href={routes.product(p.slug)} onClick={() => setOpen(false)} data-suggestie className="flex items-center gap-4 rounded-[var(--radius-field)] p-2 hover:bg-mist focus-visible:bg-mist">
+                        <ImageSlot src={p.image?.src} alt="" sizes="96px" className="aspect-[4/3] w-24 shrink-0 rounded-lg" />
                         <span className="min-w-0">
-                          <span className="block truncate text-xs font-medium text-ink-60">{[p.brand ?? "Brunic", p.type].filter(Boolean).join(" · ")}</span>
+                          <span className="block truncate text-klein text-ink-60">{[p.brand ?? "Brunic", p.type].filter(Boolean).join(" · ")}</span>
                           <span className="line-clamp-2 text-sm">{p.title}</span>
                           <Price card={p} size="sm" className="mt-1" />
                         </span>

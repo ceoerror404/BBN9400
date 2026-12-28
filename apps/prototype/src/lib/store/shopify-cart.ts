@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE } from "@/lib/site/config";
 import { createEmptyCartErrors, EMPTY_CART_DATA, type CartData, type CartState } from "@shopify/hydrogen";
 import { useSyncExternalStore } from "react";
 import type { CartLine } from "@/lib/catalog/types";
@@ -10,13 +11,20 @@ import type { CartLine } from "@/lib/catalog/types";
  * (lib/shopify/winkelmand-handlers.ts); die bewaakt de etalageproducten en zet de `cart`-cookie.
  *
  * Hoe het werkt:
- * - Elke wijziging is een doel per variant ("variant X moet op 3 staan"), geen optelling. Het
- *   scherm toont dat doel meteen; op de achtergrond gaat één verzoek tegelijk naar Shopify.
- *   Meerdere klikken op dezelfde variant vallen samen tot het laatste doel: niets telt dubbel.
+ * - Elke wijziging is een doel per variant. Een ingetikt aantal is vast ("variant X moet op 3 staan");
+ *   toevoegen en de knoppen − en + tellen erbij of eraf ("één meer dan wat Shopify nu heeft"), zodat een
+ *   wijziging in een ander tabblad blijft tellen. Het scherm toont het doel meteen; op de achtergrond gaat
+ *   één verzoek tegelijk naar Shopify. Meerdere klikken op dezelfde variant vallen samen: niets telt dubbel.
  * - Weigert Shopify of valt de verbinding weg, dan valt het scherm terug op wat Shopify
  *   bevestigde en verschijnt een melding. Er wordt niet vanzelf opnieuw geprobeerd.
  * - Metingen (toegevoegd/verwijderd) leidt Shopify's tracker af uit de bevestigde mand
  *   (`analyticsStore`), nooit uit wat het scherm al vooruit toont.
+ *
+ * - Ophalen en wijzigen lopen nooit door elkaar. Kent dit tabblad de mand al en wordt ze net ververst
+ *   (de klant keert terug), dan wacht een wijziging op dat antwoord, hoogstens WACHT_OP_OPHALING_MS.
+ *   In elk ander geval breekt de wijziging de ophaling af: haar antwoord is van vóór de wijziging en mag
+ *   de nieuwe mand niet meer overschrijven.
+ * - Na een bevestigde wijziging verversen de andere zichtbare tabbladen (storage-event).
  *
  * Deze store hangt niet af van Shopify's scripts: de mand werkt ook met een adblocker.
  */
@@ -27,18 +35,43 @@ export const LAND_VAN_DE_SITE = "BE";
 const kortId = (gid: string) => gid.split("/").pop() ?? gid;
 const variantGid = (id: string) => (id.startsWith("gid://") ? id : `gid://shopify/ProductVariant/${id}`);
 
+type Doel = {
+  productId: string;
+  /** Het vaste aantal; bij een optelling (`erbij`) niet gebruikt. */
+  quantity: number;
+  /** Erbij (of eraf, negatief) tegenover wat Shopify het laatst bevestigde. null = een vast aantal. */
+  erbij: number | null;
+  /** Bovengrens van het product, ook als de mand elders intussen groeide. */
+  max: number;
+};
+
+/** Waar een doel op uitkomt als Shopify nu `bekend` stuks heeft. De knop − verwijdert nooit, en haalt ook niets terug. */
+function uitkomst(doel: Doel, bekend: number): number {
+  if (doel.erbij === null) return doel.quantity;
+  if (doel.erbij < 0) return bekend === 0 ? 0 : Math.max(1, bekend + doel.erbij);
+  return doel.erbij === 0 ? bekend : Math.min(doel.max, bekend + doel.erbij);
+}
+
+/** Per variant: het maximum waarop een optelling bleef steken toen ze bij Shopify aankwam. Het scherm dacht dat er nog plaats was: een ander tabblad was voor. */
+const begrensd = new Map<string, number>();
+
 type Toestand = {
   /** Wat Shopify het laatst bevestigde; null = (nog) geen mand. */
   cart: CartData | null;
-  /** Eerste keer geladen (of dat mislukte: dan is de mand leeg met een melding). */
+  /** We weten wat er in de mand zit (opgehaald, of bevestigd na een wijziging). */
   geladen: boolean;
-  /** Doelhoeveelheid per variant (kort ID) die nog niet bevestigd is. 0 = verwijderen. */
-  doelen: ReadonlyMap<string, { productId: string; quantity: number }>;
+  /** Ophalen mislukte en er is niets bekend: de schermen zeggen dat, in plaats van "uw winkelmand is leeg". */
+  laadFout: boolean;
+  /** Doel per variant (kort ID) dat nog niet bevestigd is. Uitkomst 0 = verwijderen. */
+  doelen: ReadonlyMap<string, Doel>;
   bezig: boolean;
   fout: string;
 };
 
-let toestand: Toestand = { cart: null, geladen: false, doelen: new Map(), bezig: false, fout: "" };
+/** De varianten waarvan de wijziging mislukte. De melding blijft tot de klant net die regel weer wijzigt, niet tot hij een andere aanraakt. */
+const foutVan = new Set<string>();
+
+let toestand: Toestand = { cart: null, geladen: false, laadFout: false, doelen: new Map(), bezig: false, fout: "" };
 const luisteraars = new Set<() => void>();
 /** Luisteraars van Shopify's cart-tracker: krijgen de toestand in Shopify's vorm. */
 const analyticsLuisteraars = new Set<(state: CartState) => void>();
@@ -68,12 +101,12 @@ function regels(): CartLine[] {
     const variantId = kortId(line.merchandise.id);
     gezien.add(variantId);
     const doel = toestand.doelen.get(variantId);
-    const quantity = doel ? doel.quantity : line.quantity;
+    const quantity = doel ? uitkomst(doel, line.quantity) : line.quantity;
     const productId = typeof line.merchandise.product.id === "string" ? kortId(line.merchandise.product.id) : (doel?.productId ?? "");
     if (quantity > 0) uit.push({ productId, variantId, quantity });
   }
   // Nieuwe regels die Shopify nog niet bevestigde.
-  for (const [variantId, doel] of toestand.doelen) if (!gezien.has(variantId) && doel.quantity > 0) uit.push({ productId: doel.productId, variantId, quantity: doel.quantity });
+  for (const [variantId, doel] of toestand.doelen) if (!gezien.has(variantId) && uitkomst(doel, 0) > 0) uit.push({ productId: doel.productId, variantId, quantity: uitkomst(doel, 0) });
   regelsCache = uit.length ? uit : LEEG;
   return regelsCache;
 }
@@ -151,6 +184,8 @@ function neemLokaleMandOver() {
     const oud = JSON.parse(ruw) as unknown;
     if (!Array.isArray(oud)) return;
     for (const l of oud.slice(0, 100)) {
+      // Wat de klant intussen zelf koos, gaat voor.
+      if (l && huidig(l.variantId)) continue;
       if (l && typeof l.productId === "string" && typeof l.variantId === "string" && typeof l.quantity === "number" && l.quantity >= 1) {
         zetDoel(l.productId, l.variantId, Math.round(l.quantity));
       }
@@ -160,22 +195,64 @@ function neemLokaleMandOver() {
   }
 }
 
-async function laad(): Promise<void> {
+/**
+ * De ophaling die nu loopt. Een wijziging wacht ze af of breekt ze af (`verwerk`): kwam haar antwoord ná de
+ * bevestiging, dan stond de mand weer zoals ervoor, en wiste een antwoord zonder mand de nieuwe `cart`-cookie.
+ */
+let ophaling: AbortController | null = null;
+let ophalingKlaar: Promise<void> = Promise.resolve();
+
+function laad(): Promise<void> {
+  ophaling?.abort();
+  ophaling = new AbortController();
+  ophalingKlaar = haalOp(ophaling);
+  return ophalingKlaar;
+}
+
+async function haalOp(deze: AbortController): Promise<void> {
   try {
-    const res = await fetch(EINDPUNT, { cache: "no-store", headers: { Accept: "application/json" } });
+    const res = await fetch(EINDPUNT, { cache: "no-store", headers: { Accept: "application/json" }, signal: deze.signal });
     if (!res.ok) throw new Error(String(res.status));
     const data = (await res.json()) as Antwoord;
+    if (deze.signal.aborted) return;
     if (!data.cart) wisCartCookie();
-    zet({ cart: data.cart ?? null, geladen: true });
+    zet({ cart: data.cart ?? null, geladen: true, laadFout: false });
     if (!data.cart) neemLokaleMandOver();
   } catch {
-    // Onbereikbaar: de site blijft bruikbaar; bij de volgende wijziging of terugkeer proberen we opnieuw.
-    zet({ geladen: true });
+    if (deze.signal.aborted) return;
+    // Onbereikbaar: kennen we de mand al, dan blijft ze staan. Bij een terugkeer of een volgende wijziging proberen we opnieuw.
+    if (!toestand.geladen) zet({ laadFout: true });
+  } finally {
+    if (ophaling === deze) ophaling = null;
+  }
+}
+
+/** Zo lang wacht een wijziging hoogstens op een ophaling die al liep: een trage Shopify mag de knop niet blokkeren. */
+const WACHT_OP_OPHALING_MS = 1500;
+
+/** Wordt de bekende mand net ververst, dan eerst dat antwoord: iets kan in een ander tabblad gewijzigd zijn. Een nieuwe bezoeker wacht niet. */
+async function wachtOpOphaling() {
+  let klok: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([ophalingKlaar, new Promise<void>((r) => (klok = setTimeout(r, WACHT_OP_OPHALING_MS)))]);
+  clearTimeout(klok);
+}
+
+/** Andere tabbladen luisteren hiernaar (storage-event, dat nooit in het eigen tabblad aankomt). Geen BroadcastChannel: die kan "terug" uit de kassa vertragen. */
+const GEWIJZIGD = "brunic:winkelmand:gewijzigd";
+/** Er kwam een sein van een ander tabblad terwijl hier zelf een wijziging liep: daarna verversen. */
+let verouderd = false;
+
+function meldAndereTabbladen() {
+  try {
+    window.localStorage.setItem(GEWIJZIGD, String(Date.now()) + Math.random());
+  } catch {
+    /* geen lokale opslag: de andere tabbladen verversen zodra de klant er terugkeert */
   }
 }
 
 let gestart = false;
-function start() {
+/** Eerste keer ophalen en verversen bij een terugkeer. Loopt vanzelf zodra een scherm de mand gebruikt. */
+export function start() {
   if (gestart || typeof window === "undefined") return;
   gestart = true;
   void laad();
@@ -185,9 +262,14 @@ function start() {
   };
   document.addEventListener("visibilitychange", opnieuw);
   window.addEventListener("pageshow", (e) => e.persisted && opnieuw());
+  window.addEventListener("storage", (e) => {
+    if (e.key !== GEWIJZIGD) return;
+    if (loopt) verouderd = true;
+    else opnieuw();
+  });
 }
 
-const ALGEMENE_FOUT = "Uw winkelmand kon niet worden bijgewerkt. Probeer het opnieuw of bel ons.";
+const ALGEMENE_FOUT = `Uw winkelmand kon niet worden bijgewerkt. Probeer het opnieuw, of bel ons: ${SITE.phone.display}.`;
 
 let loopt = false;
 /** Wie wacht tot Shopify de lopende ronde bevestigd of geweigerd heeft (shopifyCart.bevestigd). */
@@ -199,27 +281,35 @@ async function verwerk() {
   loopt = true;
   // Wat in deze ronde misliep, per variant: het antwoord voor wie op de bevestiging wacht.
   const mislukt = new Map<string, string>();
-  zet({ bezig: true });
+  let bevestigdeWijziging = false;
   try {
+    // Nog niet `bezig`: de metingen moeten de ververste mand eerst zien, anders tellen ze de wijziging van het andere tabblad mee.
+    if (ophaling && toestand.geladen) await wachtOpOphaling();
+    zet({ bezig: true });
     while (toestand.doelen.size > 0) {
-      const [variantId, doel] = toestand.doelen.entries().next().value as [string, { productId: string; quantity: number }];
+      const [variantId, doel] = toestand.doelen.entries().next().value as [string, Doel];
       const regel = toestand.cart?.lines.nodes.find((l) => l.merchandise && kortId(l.merchandise.id) === variantId);
-      const klaar = () => {
-        // Enkel dit doel is afgehandeld; kwam er intussen een nieuwer voor dezelfde variant, dan blijft dat staan.
-        if (toestand.doelen.get(variantId) !== doel) return;
-        const rest = new Map(toestand.doelen);
-        rest.delete(variantId);
-        zet({ doelen: rest });
+      const aantal = uitkomst(doel, regel?.quantity ?? 0);
+      if (doel.erbij !== null && doel.erbij > 0 && (regel?.quantity ?? 0) + doel.erbij > doel.max) begrensd.set(variantId, doel.max);
+      else begrensd.delete(variantId);
+      /** De doelen zonder dit. Kwam er intussen een nieuwer voor dezelfde variant, dan blijft dat staan, min wat hier al meetelde. */
+      const rest = () => {
+        const over = new Map(toestand.doelen);
+        const nu = over.get(variantId);
+        if (nu === doel) over.delete(variantId);
+        else if (nu && nu.erbij !== null && doel.erbij !== null) over.set(variantId, { ...nu, erbij: nu.erbij - doel.erbij });
+        return over;
       };
 
       let lines: Record<string, unknown>[] | null = null;
-      if (regel && regel.quantity !== doel.quantity) lines = [{ id: regel.id, quantity: doel.quantity }];
-      else if (!regel && doel.quantity > 0) lines = [{ merchandiseId: variantGid(variantId), quantity: doel.quantity }];
+      if (regel && regel.quantity !== aantal) lines = [{ id: regel.id, quantity: aantal }];
+      else if (!regel && aantal > 0) lines = [{ merchandiseId: variantGid(variantId), quantity: aantal }];
       if (!lines) {
-        klaar();
+        zet({ doelen: rest() });
         continue;
       }
 
+      ophaling?.abort();
       let data: Antwoord = {};
       let status = 0;
       try {
@@ -232,17 +322,22 @@ async function verwerk() {
 
       if (status === 200 && data.cart) {
         // Shopify kan een deel weigeren (bv. meer dan de voorraad): de mand is dan wat Shopify ervan maakte.
-        if (data.userErrors?.length) mislukt.set(variantId, ALGEMENE_FOUT);
-        else mislukt.delete(variantId);
-        zet({ cart: data.cart, ...(data.userErrors?.length ? { fout: ALGEMENE_FOUT } : {}) });
-        klaar();
+        if (data.userErrors?.length) {
+          mislukt.set(variantId, ALGEMENE_FOUT);
+          foutVan.add(variantId);
+        } else mislukt.delete(variantId);
+        bevestigdeWijziging = true;
+        zet({ cart: data.cart, doelen: rest(), geladen: true, laadFout: false, ...(data.userErrors?.length ? { fout: ALGEMENE_FOUT } : {}) });
         continue;
       }
       // Mislukt: alle openstaande doelen vervallen, het scherm toont weer wat Shopify bevestigde.
       // Onze eigen meldingen (etalage, maximum) zijn Nederlands en mogen getoond worden; de rest krijgt de algemene tekst.
       const eigen = status === 409 || data.error?.code === "te_veel" || data.error?.code === "te_veel_regels" || data.error?.code === "controle_mislukt";
       const melding = (eigen && data.error?.message) || ALGEMENE_FOUT;
-      for (const id of toestand.doelen.keys()) mislukt.set(id, melding);
+      for (const id of toestand.doelen.keys()) {
+        mislukt.set(id, melding);
+        foutVan.add(id);
+      }
       zet({ doelen: new Map(), fout: melding });
       // De mand kan intussen verdwenen zijn (afgerekend): opnieuw ophalen zet alles recht.
       await laad();
@@ -250,6 +345,11 @@ async function verwerk() {
   } finally {
     loopt = false;
     zet({ bezig: false });
+    if (bevestigdeWijziging) meldAndereTabbladen();
+    if (verouderd) {
+      verouderd = false;
+      void laad();
+    }
     const klaar = wachters;
     wachters = [];
     const eerste = mislukt.values().next().value ?? "";
@@ -257,14 +357,23 @@ async function verwerk() {
   }
 }
 
-function zetDoel(productId: string, variantId: string, quantity: number) {
+function zetDoel(productId: string, variantId: string, quantity: number, erbij: number | null = null, max = Number.POSITIVE_INFINITY) {
   const doelen = new Map(toestand.doelen);
-  doelen.set(variantId, { productId, quantity });
-  zet({ doelen, fout: "" });
+  doelen.set(variantId, { productId, quantity, erbij, max });
+  foutVan.delete(variantId);
+  const nogFout = [...foutVan].some((id) => huidig(id));
+  zet({ doelen, ...(nogFout ? {} : { fout: "" }) });
   void verwerk();
 }
 
 const huidig = (variantId: string) => regels().find((l) => l.variantId === variantId);
+
+/** Van wat het scherm nu toont naar `aantal`, als optelling tegenover wat Shopify bevestigde. Staat er al een vast aantal klaar, dan blijft het vast. */
+function zetStap(productId: string, variantId: string, aantal: number, max: number) {
+  const vast = toestand.doelen.get(variantId)?.erbij === null;
+  const bekend = toestand.cart?.lines.nodes.find((l) => l.merchandise && kortId(l.merchandise.id) === variantId)?.quantity ?? 0;
+  zetDoel(productId, variantId, aantal, vast ? null : aantal - bekend, max);
+}
 
 /* ---------------- wat de site gebruikt ---------------- */
 
@@ -273,7 +382,7 @@ export const shopifyCart = {
   add(productId: string, variantId: string, quantity: number, max = Number.POSITIVE_INFINITY) {
     const wanted = Math.round((huidig(variantId)?.quantity ?? 0) + quantity);
     const next = Math.min(max, wanted);
-    zetDoel(productId, variantId, next);
+    zetStap(productId, variantId, next, max);
     return { quantity: next, capped: wanted > max };
   },
   setQuantity(variantId: string, quantity: number) {
@@ -281,17 +390,17 @@ export const shopifyCart = {
     if (!regel) return;
     zetDoel(regel.productId, variantId, Math.max(0, Math.round(quantity)));
   },
+  /** De knoppen − en +: `erbij` tegenover wat het scherm nu toont. */
+  stap(variantId: string, erbij: number, max = Number.POSITIVE_INFINITY) {
+    const regel = huidig(variantId);
+    if (regel) zetStap(regel.productId, variantId, Math.min(max, Math.max(1, Math.round(regel.quantity + erbij))), max);
+  },
   remove(variantId: string) {
     const regel = huidig(variantId);
     if (regel) zetDoel(regel.productId, variantId, 0);
   },
-  clear() {
-    const doelen = new Map(toestand.doelen);
-    for (const l of regels()) doelen.set(l.variantId, { productId: l.productId, quantity: 0 });
-    zet({ doelen, fout: "" });
-    void verwerk();
-  },
   wisFout: () => {
+    foutVan.clear();
     if (toestand.fout) zet({ fout: "" });
   },
   /**
@@ -305,8 +414,13 @@ export const shopifyCart = {
     if (!loopt) return Promise.resolve("");
     return new Promise((klaar) => wachters.push({ variantId, klaar }));
   },
-  /** Opnieuw ophalen, bv. na "terug" uit de kassa. */
-  ververs: () => laad(),
+  /** Na `bevestigd`: het maximum als de laatste optelling er niet (helemaal) bij kon, anders null. */
+  begrensd: (variantId: string): number | null => begrensd.get(variantId) ?? null,
+  /** De klant probeert opnieuw nadat het ophalen mislukte. */
+  opnieuwLaden: () => {
+    zet({ laadFout: false });
+    void laad();
+  },
 };
 
 const subscribe = (l: () => void) => {
@@ -324,6 +438,11 @@ export function useShopifyCart() {
     () => toestand.geladen,
     () => SERVER.hydrated,
   );
+  const laadFout = useSyncExternalStore(
+    subscribe,
+    () => toestand.laadFout,
+    () => false,
+  );
   const bezig = useSyncExternalStore(
     subscribe,
     () => toestand.bezig,
@@ -337,7 +456,7 @@ export function useShopifyCart() {
   const bedragen = useSyncExternalStore(subscribe, kosten, () => GEEN_KOSTEN);
   const korting = useSyncExternalStore(subscribe, bestelkorting, () => 0);
   const leverland = useSyncExternalStore(subscribe, land, () => LAND_VAN_DE_SITE);
-  return { lines, hydrated, bezig, fout, kosten: bedragen, bestelkorting: korting, land: leverland, count: lines.length, ...shopifyCart };
+  return { lines, hydrated, laadFout, bezig, fout, kosten: bedragen, bestelkorting: korting, land: leverland, count: lines.length, ...shopifyCart };
 }
 
 /* ---------------- voor Shopify's cart-tracker ---------------- */
@@ -361,6 +480,3 @@ export const analyticsStore = {
     return () => analyticsLuisteraars.delete(listener);
   },
 };
-
-/** De bevestigde mand, of null (voor de meting "winkelmand bekeken" en om te weten of er een mand is). */
-export const bevestigdeCart = () => toestand.cart;

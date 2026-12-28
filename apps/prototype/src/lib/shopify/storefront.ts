@@ -4,8 +4,11 @@
  */
 const VERSION = process.env.SHOPIFY_API_VERSION ?? "2025-10";
 
+/** Zonder eigen grens hoogstens 10 s: een bezoeker wacht nooit langer op een knop of een aantal (SNL-04). */
+const STANDAARD_WACHT_MS = 10_000;
+
 export type StorefrontOpties = {
-  /** Breekt het verzoek af na zoveel ms, zodat een pagina niet eindeloos op Shopify wacht. */
+  /** Breekt het verzoek af na zoveel ms, zodat een pagina of knop niet eindeloos op Shopify wacht. */
   timeoutMs?: number;
   /**
    * IP-adres van de bezoeker. Gaat enkel met een privé-token mee: Shopify's botbeveiliging telt
@@ -28,7 +31,7 @@ export async function storefront<T>(query: string, variables: Record<string, unk
     },
     body: JSON.stringify({ query, variables }),
     cache: "no-store",
-    ...(opties.timeoutMs ? { signal: AbortSignal.timeout(opties.timeoutMs) } : {}),
+    signal: AbortSignal.timeout(opties.timeoutMs ?? STANDAARD_WACHT_MS),
   });
   const json = (await res.json().catch(() => ({}))) as { data?: T; errors?: { message: string }[] };
   if (!res.ok || json.errors?.length || !json.data) {

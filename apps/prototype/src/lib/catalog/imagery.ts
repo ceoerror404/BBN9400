@@ -14,17 +14,14 @@ export function sfeerfoto(p: Product): ImageRef | undefined {
  * Tegelbeeld voor een categorie: de foto uit de Shopify-admin ("Categorie | Tekst en foto"),
  * anders het eigen categoriebeeld (src/data/categories.ts), anders de sfeerfoto van het meest
  * aanbevolen product erin, anders zijn eerste productfoto. Zo toont elke subcategorie een
- * leveranciersbeeld uit haar eigen assortiment.
+ * leveranciersbeeld uit haar eigen assortiment. `skip` = beelden die er al naast staan.
  */
-export async function categoryImage(node: CategoryNode): Promise<ImageRef | undefined> {
+export async function categoryImage(node: CategoryNode, skip: string[] = []): Promise<ImageRef | undefined> {
   const eigen = (await categorieInhoud(node)).image;
   if (eigen) return eigen;
   const products = [...(await catalog.getProductsInCategory(node.id))].sort((a, b) => b.popularity - a.popularity);
-  for (const p of products) {
-    const s = sfeerfoto(p);
-    if (s) return s;
-  }
-  return products.find((p) => p.images[0]?.src)?.images[0];
+  const [sfeer] = sfeerfotos(products, 1, skip);
+  return sfeer ?? sfeerfotos(products, 1)[0] ?? products.find((p) => p.images[0]?.src)?.images[0];
 }
 
 /**

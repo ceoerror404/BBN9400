@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CategorieVraag } from "@/data/categorie-seo";
+import { MetTelefoon } from "@/components/content/met-telefoon";
 import { Accordion } from "@/components/ui/accordion";
 
 /**
@@ -9,14 +10,16 @@ import { Accordion } from "@/components/ui/accordion";
 export function CategoryFaq({ naam, vragen }: { naam: string; vragen: CategorieVraag[] }) {
   if (vragen.length === 0) return null;
   return (
-    <section aria-labelledby="categorie-vragen" className="mx-auto mt-16 max-w-[860px]">
-      <h2 id="categorie-vragen" className="text-xl font-medium lg:text-2xl">
+    <section aria-labelledby="categorie-vragen" className="sectie max-w-[860px]">
+      <h2 id="categorie-vragen" className="titel-sectie">
         Veelgestelde vragen over {naam.toLowerCase()}
       </h2>
-      <div className="mt-4">
+      <div className="mt-2">
         {vragen.map((v) => (
           <Accordion key={v.q} title={v.q} variant="line">
-            <p>{v.a}</p>
+            <p>
+              <MetTelefoon tekst={v.a} />
+            </p>
             {v.link && (
               <p className="mt-3">
                 <Link href={v.link.href} className="font-medium text-ink underline underline-offset-2">

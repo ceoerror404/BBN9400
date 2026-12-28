@@ -12,31 +12,35 @@ import { CATEGORIES } from "./categories";
  * volgen het profiel van hun hoofdcategorie.
  *
  * Volgorde (overal dezelfde regel):
- *   1. Type en Kleur
- *   2. de twee filters waarmee klanten van die afdeling het vaakst beginnen
+ *   1. waar een klant van die afdeling mee begint (het licht, de kleur, de soort vloer, de maat)
+ *   2. hoe het eruitziet en of het past
  *   3. Prijs en Merk
  *   4. de technische filters van de afdeling
  *   5. Eigenschappen als laatste
- * De eerste zes zichtbare staan op desktop als knop in de filterbalk; alle filters staan in
- * "Alle filters" (en op mobiel in de lade).
+ * Op desktop staan ze in de kolom links, op gsm in de lade, telkens in deze volgorde. De eerste
+ * filters staan open.
  *
  * Een filter zonder bruikbare data in de lijst verschijnt vanzelf niet (Kleur bij de stoffen,
  * Prijs bij etalageproducten); zodra Shopify de waarden heeft, staat hij er zonder codewijziging.
  * Een onbekende sleutel faalt meteen bij het opstarten.
  */
 export const FILTERPROFIEL: Record<CategoryId, readonly string[]> = {
-  // Behang: klanten vertrekken vanuit het uitzicht (motief, stijl).
-  c02: ["type", "kleur", "motief", "stijl", "prijs", "merk", "ruimte", "materiaal", "eigenschappen"],
+  // Behang: klanten vertrekken vanuit het uitzicht (kleur, motief), dan de breedte van de rol.
+  c02: ["kleur", "motief", "rolbreedte", "prijs", "merk", "type", "stijl", "ruimte", "materiaal", "eigenschappen"],
   // Vloerbekleding: soort vloer, uitzicht en de breedte van de rol (naadloos leggen).
   c04: ["type", "kleur", "look", "rolbreedte", "prijs", "merk", "materiaal", "slijtlaag", "gebruiksklasse", "plaatsing", "poolhoogte", "eigenschappen"],
-  // Tapijten: de maat is dé filter (architectuur.md §Datamodel), dan het motief.
-  c03: ["type", "kleur", "maat", "motief", "prijs", "merk", "stijl", "vorm", "materiaal", "poolhoogte", "eigenschappen"],
-  // Raambekleding (gordijnen & stoffen, raamdecoratie): hoeveel licht er door mag, dan effen of met motief.
-  c05: ["type", "kleur", "lichtdoorlatendheid", "motief", "prijs", "merk", "stijl", "materiaal", "stofbreedte", "eigenschappen"],
-  c01: ["type", "kleur", "lichtdoorlatendheid", "materiaal", "prijs", "merk", "eigenschappen"],
+  // Tapijten: de maat is dé filter (architectuur.md §Datamodel), eerst de gangbare maten.
+  c03: ["afmeting", "kleur", "stijl", "prijs", "merk", "maat", "vorm", "type", "motief", "materiaal", "poolhoogte", "eigenschappen"],
+  // Raambekleding (gordijnen & stoffen, raamdecoratie): hoeveel licht er door mag, dan kleur en motief.
+  c05: ["lichtdoorlatendheid", "kleur", "motief", "stofbreedte", "prijs", "merk", "type", "stijl", "materiaal", "eigenschappen"],
+  c01: ["lichtdoorlatendheid", "type", "kleur", "materiaal", "prijs", "merk", "eigenschappen"],
 };
 
-/** Gemengde lijsten (zoeken, aanbiedingen, nieuw binnen, merken) en afdelingen zonder eigen profiel. */
+/**
+ * Lijsten met producten uit meerdere afdelingen (zoeken, aanbiedingen, merken) en afdelingen zonder eigen
+ * profiel. Komt bijna alles uit één afdeling, of koos de klant er een, dan staan de filters van die
+ * afdeling er ook (lib/catalog/listing.ts › profielVan).
+ */
 export const FILTERPROFIEL_GEMENGD: readonly string[] = ["categorie", "type", "kleur", "prijs", "merk", "materiaal", "motief", "stijl"];
 
 for (const [id, keys] of Object.entries({ ...FILTERPROFIEL, gemengd: FILTERPROFIEL_GEMENGD })) {

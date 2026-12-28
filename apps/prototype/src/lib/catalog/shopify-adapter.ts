@@ -12,6 +12,7 @@ import { MERK_ONDER } from "@/data/merken";
 import { SHOPIFY_HOOFDCOLLECTIE, SHOPIFY_NEGEER, SHOPIFY_NIEUW_COLLECTIE, SHOPIFY_SUB_EXTRA, SHOPIFY_SUB_VOORVOEGSEL } from "@/data/shopify-bron";
 import type { Category, CategoryId, FotoSoort, Price, Product, ProductImage, ProductOption, QuantityRule, SalesUnit, Spec, Variant } from "./types";
 import { eenProductPerOntwerp } from "./ontwerpen";
+import { breedteInCm, breedtesUitTekst, rolmaatUitTekst, type RolInfo } from "./rol";
 import { kleurStaal } from "./filters";
 import { facettenUitSpecs, maatKlassen, normaliseerFacetten, rolbreedtes } from "./facet-normalisatie";
 import { BIJZONDERE_VORM, FOTO_RANG, fotoTrede } from "./product";
@@ -199,10 +200,48 @@ function lijstUit(waarde: string | null | undefined): string[] {
   return waarde.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+/**
+ * Collecties met het lage levertarief in Shopify (markt België › "Levering aan huis"): behang en
+ * tapijten. Zit een product ook in een andere afdeling (vasttapijt onder Tapijten), dan tonen we het
+ * hoogste tarief: nooit minder beloven dan de kassa kan aanrekenen.
+ */
+const ZWAAR = /^(vloerbekleding|gordijnen-stoffen|raamdecoratie|stoffen-)/;
+const leverklasse = (collecties: string[]): Product["leverklasse"] =>
+  collecties.some((h) => /^(behang|tapijten)/.test(h)) && !collecties.some((h) => ZWAAR.test(h)) ? "licht" : "zwaar";
+
+/** Rolbreedte of rolmaat uit de opties en de leveranciersspecificaties. */
+function rolInfo(type: string, unit: SalesUnit, breedteOptie: { name: string; optionValues: { name: string }[] } | undefined, specs: Spec[]): RolInfo | undefined {
+  const waarde = (label: RegExp) => specs.find((s) => label.test(s.label.trim()))?.value;
+  if (unit === "m2" && /^(vinylvloer|vasttapijt)$/i.test(type)) {
+    if (breedteOptie) {
+      const breedtes = breedteOptie.optionValues.map((v) => breedteInCm(v.name)).filter((n): n is number => n !== undefined);
+      return { soort: "vloer", optie: breedteOptie.name, breedtes: [...new Set(breedtes)].sort((a, b) => a - b) };
+    }
+    const tekst = waarde(/^(breedte( rol)?|rolbreedte|beschikbare rolbreedtes?)$/i) ?? specs.find((s) => /^formaat$/i.test(s.label.trim()) && /rol/i.test(s.value))?.value;
+    return { soort: "vloer", breedtes: tekst ? breedtesUitTekst(tekst) : [] };
+  }
+  if (unit === "rol" && /^behang$/i.test(type)) {
+    const maat = specs.map((s) => (/^(afmeting(en)?|rolmaat)$/i.test(s.label.trim()) ? rolmaatUitTekst(s.value) : undefined)).find(Boolean);
+    const patroon = (waarde(/^(patroonaansluiting|rapport)$/i) ?? "").toLowerCase();
+    // "verspringend of recht" telt als verspringend: bij twijfel geen berekend aantal.
+    const aansluiting = /verspring|half drop/.test(patroon) ? ("verspringend" as const) : /recht/.test(patroon) ? ("recht" as const) : /vrij/.test(patroon) ? ("vrij" as const) : undefined;
+    const herhalingCm = Number(waarde(/^patroonherhaling$/i)?.match(/(\d+(?:[.,]\d+)?)\s*cm/i)?.[1].replace(",", "."));
+    return { soort: "behang", ...maat, ...(aansluiting ? { aansluiting } : {}), ...(herhalingCm > 0 ? { herhalingCm } : {}) };
+  }
+  return undefined;
+}
+
 const IS_MAAT = /breedte|lengte|hoogte|afmeting|maat|dikte|gewicht|rapport|diameter|poolhoogte/i;
 const IS_TITEL_OPTIE = (o: { name: string; optionValues: { name: string }[] }) => o.name === "Title" && o.optionValues.length === 1;
 
 /* ---------------- categorieën ---------------- */
+
+/** Eigen naam op de site voor drie collecties die in Shopify nog anders heten. */
+const EIGEN_NAAM: Record<string, string> = {
+  "stoffen-brandvrij": "Brandvertragende stoffen",
+  "vloerbekleding-vinyl": "Vinyl",
+  "stoffen-benodigdheden": "Passementen",
+};
 
 function bouwCategorieen(snapshot: Snapshot, telling: Map<string, number>): { categories: Category[]; collectieNaarCategorie: Map<string, CategoryId> } {
   const collectieNaarCategorie = new Map<string, CategoryId>();
@@ -222,11 +261,11 @@ function bouwCategorieen(snapshot: Snapshot, telling: Map<string, number>): { ca
     subs.push({
       id,
       parentId: ouder,
-      name: c.title,
+      name: EIGEN_NAAM[c.handle] ?? c.title,
       slug: match && !extra ? c.handle.slice(match[0].length) : c.handle,
       order: 0,
       subtitle: tekst?.subtitle,
-      intro: c.description || tekst?.intro,
+      intro: tekst ? tekst.intro : c.description, // de tekst uit de code gaat voor
       image: c.image ? { src: c.image.url, alt: c.image.altText ?? c.title } : SUBCATEGORIE_BEELD[c.handle],
       bron: { handle: c.handle, ...(c.id ? { id: c.id } : {}) },
     });
@@ -256,33 +295,57 @@ function bouwCategorieen(snapshot: Snapshot, telling: Map<string, number>): { ca
 
 /* ---------------- producten ---------------- */
 
+const VASTTAPIJT: CategoryId = "s-vloerbekleding-vasttapijt";
+
 function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryId>, bekend: Set<CategoryId>, nieuw: Set<string>): Product | null {
   const categoryIds = [...new Set(p.collections.map((h) => collectieNaarCategorie.get(h)).filter((x): x is CategoryId => Boolean(x) && bekend.has(x!)))];
   if (categoryIds.length === 0) return null;
   // Kruimelpad: de diepste categorie (een subcollectie) wint.
-  const primaryCategoryId = categoryIds.find((id) => id.startsWith("s-")) ?? categoryIds[0];
+  // Vasttapijt dat ook bij Tapijten op maat staat, hoort eerst bij Vasttapijt: daar zoekt de klant het terug.
+  const primaryCategoryId = categoryIds.find((id) => p.productType === "Vasttapijt" && id === VASTTAPIJT) ?? categoryIds.find((id) => id.startsWith("s-")) ?? categoryIds[0];
 
   const unit = EENHEID[(p.eenheid ?? "").trim().toLowerCase()] ?? "stuk";
   const opties = p.options.filter((o) => !IS_TITEL_OPTIE(o));
   // De enige optie telt als kleur (bv. "Dessin"), behalve een breedte: die zit op geen enkele foto.
   const kleurOptie = opties.find((o) => /kleur|color|colour/i.test(o.name)) ?? (opties.length === 1 && !/breedte/i.test(opties[0].name) ? opties[0] : undefined);
 
-  // Variantfoto koppelen aan de kleurwaarde → galerij en stalen wisselen mee.
+  // De kleur in de alt-tekst van een foto: "… – detailfoto – kleur 110", of de kleur als laatste deel
+  // zoals bij Beauflor ("Beauflor Easytex Westbury – 162L").
+  const kleurwaarden = new Set(kleurOptie?.optionValues.map((v) => v.name) ?? []);
+  const kleurUitAlt = new Map<string, string>();
+  for (const img of p.images) {
+    const alt = img.altText ?? "";
+    const w = alt.match(/\s[–-]\s*kleur\s+(.+)$/i)?.[1]?.trim() ?? alt.split(/\s[–-]\s/).at(-1)?.trim();
+    if (w && kleurwaarden.has(w)) kleurUitAlt.set(zonderQuery(img.url), w);
+  }
+  // Staat dezelfde alt-tekst bij meer dan één foto, en is een ervan de variantfoto van een andere kleur zonder
+  // eigen foto, dan is die alt-tekst fout en geldt de variantfoto (Soft Distinction: Greystone stond op Teal Grey).
+  const kleurVan = (v: RawVariant) => (kleurOptie ? v.selectedOptions.find((o) => o.name === kleurOptie.name)?.value : undefined);
+  const altVerbeterd = new Map<string, string>();
+  for (const v of p.variants) {
+    const [waarde, sleutel] = [kleurVan(v), v.image ? zonderQuery(v.image) : ""];
+    const uitAlt = kleurUitAlt.get(sleutel);
+    if (!waarde || !uitAlt || uitAlt === waarde || [...kleurUitAlt.values()].includes(waarde)) continue;
+    const alt = p.images.find((i) => zonderQuery(i.url) === sleutel)?.altText;
+    if (!alt || !p.images.some((i) => i.altText === alt && zonderQuery(i.url) !== sleutel && kleurUitAlt.get(zonderQuery(i.url)) === uitAlt)) continue;
+    kleurUitAlt.set(sleutel, waarde);
+    altVerbeterd.set(sleutel, alt.slice(0, alt.lastIndexOf(uitAlt)) + waarde);
+  }
+
+  // Variantfoto koppelen aan de kleurwaarde → galerij en stalen wisselen mee. Heeft een kleur geen eigen foto,
+  // dan staat er in Shopify soms die van een andere kleur bij (Moss 28 met de foto van Beige 04): die telt niet.
   const beeldBijWaarde = new Map<string, string>();
   for (const v of p.variants) {
-    const waarde = kleurOptie ? v.selectedOptions.find((o) => o.name === kleurOptie.name)?.value : undefined;
-    if (waarde && v.image && !beeldBijWaarde.has(waarde)) beeldBijWaarde.set(waarde, v.image);
+    const waarde = kleurVan(v);
+    if (waarde && v.image && !beeldBijWaarde.has(waarde) && (kleurUitAlt.get(zonderQuery(v.image)) ?? waarde) === waarde) beeldBijWaarde.set(waarde, v.image);
   }
   const waardeBijBeeld = new Map([...beeldBijWaarde.entries()].map(([w, url]) => [zonderQuery(url), w]));
 
-  // Kleur per beeld: de variantfoto, anders de alt-tekst: "… – detailfoto – kleur 110", of de kleur als
-  // laatste deel zoals bij Beauflor ("Beauflor Easytex Westbury – 162L").
-  const kleurwaarden = new Set(kleurOptie?.optionValues.map((v) => v.name) ?? []);
+  // Kleur per beeld: de alt-tekst, anders de variant waar de foto bij staat.
   const images: ProductImage[] = p.images.map((img) => {
-    const alt = img.altText ?? "";
-    const uitAlt = alt.match(/\s[–-]\s*kleur\s+(.+)$/i)?.[1]?.trim() ?? alt.split(/\s[–-]\s/).at(-1)?.trim();
-    const w = waardeBijBeeld.get(zonderQuery(img.url)) ?? (uitAlt && kleurwaarden.has(uitAlt) ? uitAlt : undefined);
-    return { src: img.url, alt: img.altText || p.title, soort: fotoSoort(alt, img.url), ...(w ? { optionValue: w } : {}) };
+    const alt = altVerbeterd.get(zonderQuery(img.url)) ?? img.altText ?? "";
+    const w = kleurUitAlt.get(zonderQuery(img.url)) ?? waardeBijBeeld.get(zonderQuery(img.url));
+    return { src: img.url, alt: alt || p.title, soort: fotoSoort(alt, img.url), ...(img.width && img.height ? { px: Math.min(img.width, img.height) } : {}), ...(w ? { optionValue: w } : {}) };
   });
   // Variantfoto's die niet bij de productfoto's staan, toch toevoegen.
   for (const [w, url] of beeldBijWaarde) {
@@ -342,6 +405,10 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
     }),
   }));
 
+  const alleSpecs = specsUit(p.specificaties).filter((s) => !IS_LEVERBELOFTE.test(s.label.trim()));
+  const breedteOptie = opties.find((o) => o !== kleurOptie && /breedte/i.test(o.name));
+  const rol = rolInfo(p.productType, unit, breedteOptie, alleSpecs);
+
   const opAanvraag = p.etalage === "true" || p.variants.every((v) => !(Number(v.price.amount) > 0));
   const variants: Variant[] = p.variants.map((v) => {
     const amount = Number(v.price.amount);
@@ -349,6 +416,8 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
     const price: Price | null =
       !opAanvraag && amount > 0 ? { amount: { amount, currency: "EUR" }, unit, ...(compare > amount ? { compareAt: { amount: compare, currency: "EUR" } } : {}) } : null;
     const kleurfamilies = normaliseerFacetten({ kleur: lijstUit(v.kleurfamilie) }).kleur;
+    const breedte = breedteOptie ? v.selectedOptions.find((o) => o.name === breedteOptie.name)?.value : undefined;
+    const rolCm = rol?.soort !== "vloer" ? undefined : breedte ? breedteInCm(breedte) : !breedteOptie && rol.breedtes.length === 1 ? rol.breedtes[0] : undefined;
     const maat = maatOptie ? v.selectedOptions.find((o) => o.name === maatOptie.name)?.value : undefined;
     const maatKlasse = maat ? maatKlassen([maat])[0] : undefined;
     const vorm = vormVan(v);
@@ -359,6 +428,7 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
       price,
       availability: v.availableForSale ? "beschikbaar" : "uitverkocht",
       ...(kleurfamilies ? { kleurfamilies } : {}),
+      ...(rolCm ? { rolCm } : {}),
       ...(maatKlasse ? { maatKlasse } : {}),
       ...(vorm ? { vorm } : {}),
     };
@@ -367,7 +437,6 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
   // Desso is een merk van Tarkett: overal Tarkett. Zoeken op "Desso" werkt via Shopify Search (de vendor blijft daar Desso).
   const merk = MERK_ONDER[p.vendor] ?? p.vendor;
 
-  const alleSpecs = specsUit(p.specificaties).filter((s) => !IS_LEVERBELOFTE.test(s.label.trim()));
   const motief = lijstUit(p.motief);
   const stijl = lijstUit(p.stijl);
   // Behang heeft Motief/Stijl al in de leveranciersspecificaties: niet dubbel tonen.
@@ -384,7 +453,6 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
 
   // Filterwaarden (lib/catalog/facet-normalisatie.ts): eerst wat de leveranciersspecificaties
   // opleveren, daarover de metafields — die zijn nagekeken en winnen dus.
-  const breedteOptie = opties.find((o) => o !== kleurOptie && /breedte/i.test(o.name));
   const facets = normaliseerFacetten({
     ...facettenUitSpecs(alleSpecs),
     // Geen filter (zie FACETS), wel nodig om ontwerpen samen te voegen (ontwerpen.ts).
@@ -413,6 +481,8 @@ function mapProduct(p: RawProduct, collectieNaarCategorie: Map<string, CategoryI
     primaryCategoryId,
     pricing: opAanvraag ? "on-request" : "fixed",
     quantity: QTY[unit],
+    leverklasse: leverklasse(p.collections),
+    ...(rol ? { rol } : {}),
     images,
     options,
     variants,

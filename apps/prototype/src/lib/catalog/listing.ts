@@ -10,7 +10,7 @@
  * tot 96). Die pagina's zijn gewone links onder de lijst, want een zoekmachine klikt niet op "meer
  * tonen". "Meer tonen" verlengt de lijst vanaf de huidige pagina met `?tot=M`.
  */
-import { filterProfielVoorSlug } from "@/data/filterprofielen";
+import { FILTERPROFIEL_GEMENGD, filterProfielVoorSlug } from "@/data/filterprofielen";
 import {
   aantalPaginas,
   actieveVariantFilters,
@@ -29,7 +29,7 @@ import {
   type SortOption,
 } from "./filters";
 import { BIJZONDERE_VORM } from "./product";
-import { goedkoopste, liefstVerkoopbaar, staalPrijs, type CardProduct, type ListingItem, type VariantKaart } from "./view";
+import { isKleineFoto, kiesToon, liefstVerkoopbaar, staalPrijs, type CardProduct, type ListingItem, type VariantKaart } from "./view";
 
 export type ListingData = {
   /** De getoonde producten na filter + sortering: die van pagina `state.page` tot en met `state.lastPage`. */
@@ -89,7 +89,7 @@ export function lijstIndex(sp: SearchParamsRecord): { pagina: number; indexeerba
 }
 
 /** Wat enkel de server nodig heeft (filteren, sorteren, toonvariant kiezen): niet naar de browser. */
-const ENKEL_SERVER = ["facets", "createdAt", "popularity", "varianten", "kleuren", "standaardId"] as const;
+const ENKEL_SERVER = ["facets", "createdAt", "popularity", "varianten", "kleuren", "standaardId", "kleineFoto"] as const;
 
 function voorBrowser(item: ListingItem): CardProduct {
   const kaart: Partial<ListingItem> = { ...item };
@@ -101,7 +101,7 @@ function voorBrowser(item: ListingItem): CardProduct {
  * De toonvariant van een kaart in een gefilterde lijst: beeld, hoverbeeld, prijs, stalen en link komen
  * allemaal uit de variant die aan de gekozen filters voldoet. Het beeld is altijd het eerste beeld op
  * de productpagina van die variant. Elk staal werkt op dezelfde manier, met zijn eigen variant.
- * Zonder variantfilter blijft de kaart zoals ze is (de standaardvariant).
+ * Zonder variantfilter blijft de kaart zoals ze is.
  *
  * `vormLijst`: de lijst gaat over één vorm (categorie Rond, Speciale vormen), ook zonder vormfilter.
  */
@@ -119,20 +119,17 @@ function metToonvariant(item: ListingItem, selection: Selection, vormLijst: stri
   // Wie geen vorm koos, krijgt liefst een gewone maat, ook als een ronde goedkoper is of eerst staat.
   const vormGekozen = Boolean(vormId || selection.vorm?.length);
   const bijzonder = (v: VariantKaart) => !vormGekozen && BIJZONDERE_VORM.has(v.vorm ?? "");
-  /** De variant binnen één kleur: een gewone maat als dat kan, daarvan de goedkoopste. */
-  const kies = (lijst: VariantKaart[]) => {
-    const keuze = liefstVerkoopbaar(lijst);
-    const gewoon = keuze.filter((v) => !bijzonder(v));
-    return goedkoopste(gewoon.length ? gewoon : keuze);
-  };
+  const standaard = item.varianten.find((v) => v.id === (item.variantId ?? item.standaardId));
+  const kies = (lijst: VariantKaart[]) => kiesToon(lijst, standaard, vormGekozen);
 
   const perKleur = new Map<string | undefined, VariantKaart[]>();
   for (const v of liefstVerkoopbaar(kandidaten)) perKleur.set(v.kleur, [...(perKleur.get(v.kleur) ?? []), v]);
-  const standaardKleur = item.varianten.find((v) => v.id === item.standaardId)?.kleur;
   // De beste kleur: eerst een foto in de gekozen vorm, dan het beste eerste beeld, dan een gewone maat, dan de kleur van de standaardvariant.
-  const score = (v: VariantKaart) => (vormGekozen && !v.beeldInVorm ? 100 : 0) + v.trede * 10 + (bijzonder(v) ? 5 : 0) + (v.kleur === standaardKleur ? 0 : 1);
+  const score = (v: VariantKaart) => (vormGekozen && !v.beeldInVorm ? 100 : 0) + v.trede * 10 + (bijzonder(v) ? 5 : 0) + (v.kleur === standaard?.kleur ? 0 : 1);
   const { variant: toon, vanaf } = [...perKleur.values()].map(kies).reduce((a, b) => (score(b.variant) < score(a.variant) ? b : a));
-  const prijs = toon.price ?? item.price;
+  const opBreedte = Boolean(selection.rolbreedte?.length);
+  const bewaartKleur = opBreedte && Boolean(item.kiestBreedte);
+  const kaart = { price: toon.price ?? item.price, fromPrice: vanaf, prijsMaat: toon.price ? toon.maat : undefined };
 
   // De kleur van de kaart en de gekozen kleuren vooraan: de kaart toont er maar vier.
   const gekozen = new Set(kandidaten.map((v) => v.kleur));
@@ -151,44 +148,79 @@ function metToonvariant(item: ListingItem, selection: Selection, vormLijst: stri
 
   return {
     ...item,
-    ...(toon.id !== item.standaardId ? { variantId: toon.id } : {}),
+    ...kaart,
+    // Wie op rolbreedte filtert, komt op die breedte uit: de variant dan altijd meegeven, want zonder staat de breedte nog open.
+    variantId: opBreedte || toon.id !== item.standaardId ? toon.id : undefined,
+    kiestBreedte: opBreedte ? undefined : item.kiestBreedte,
+    ...(bewaartKleur ? { bewaarId: item.kleuren.find((k) => k.value === toon.kleur)?.variantId ?? item.standaardId } : {}),
     image: toon.beeld ?? item.image,
     hoverImage: toon.hover,
-    price: prijs,
-    fromPrice: vanaf,
+    kleineFoto: isKleineFoto(toon),
     availability: toon.availability,
     swatches: item.swatches.length
-      ? stalen.slice(0, 4).map(({ value, swatch, image, variantId }) => {
+      ? stalen.slice(0, 4).map(({ value, naam, swatch, image, variantId }) => {
           const staal = voorKleur(value);
           return {
             value,
+            ...(naam ? { naam } : {}),
             ...(swatch ? { swatch } : {}),
             image: staal?.variant.beeld ? { src: staal.variant.beeld.src, alt: "" } : image,
             variantId: staal?.variant.id ?? variantId,
-            ...(staal ? staalPrijs(staal.variant.price, staal.vanaf, prijs, vanaf) : {}),
+            ...(bewaartKleur ? { bewaarId: variantId } : {}),
+            ...(staal && staal.variant !== toon ? staalPrijs(staal, kaart) : {}),
           };
         })
       : [],
   };
 }
 
+/** Enkel waarden die in deze lijst voorkomen: een tikfout of een oude link in het adres geeft anders een lege lijst met een onleesbare keuze. */
+function bestaandeKeuze(all: ListingItem[], keuze: [string, string[]][]): Selection {
+  const uit: Selection = {};
+  for (const [key, waarden] of keuze) {
+    const bestaat = new Set(all.flatMap((i) => i.facets[key] ?? []).map(waardeId));
+    const geldig = waarden.filter((w) => bestaat.has(w));
+    if (geldig.length) uit[key] = geldig;
+  }
+  return uit;
+}
+
+/** Vanaf dit aandeel is een lijst uit meerdere afdelingen er eigenlijk een van één afdeling. */
+const HOOFDZAKELIJK = 0.8;
+
 /**
- * Zonder opgegeven profiel: zit de hele lijst in één afdeling (een merk, een zoekopdracht),
- * dan het profiel van die afdeling; anders het gemengde.
+ * Zonder opgegeven profiel (een merk, een zoekopdracht, aanbiedingen):
+ * - alles uit één afdeling → de filters van die afdeling;
+ * - koos de klant één afdeling, of komt minstens 80% uit één afdeling → Categorie, dan de filters van die afdeling;
+ * - anders de gemengde filters.
+ * Een filter die al gekozen is, blijft altijd staan: anders verdwijnt een keuze zonder dat de klant iets deed.
  */
-function profielVan(all: ListingItem[]): readonly string[] {
-  const afdelingen = new Set(all.flatMap((i) => i.facets.categorie ?? []));
-  return filterProfielVoorSlug(afdelingen.size === 1 ? [...afdelingen][0] : undefined);
+function profielVan(all: ListingItem[], selection: Selection): readonly string[] {
+  const telling = new Map<string, number>();
+  for (const i of all) for (const c of i.facets.categorie ?? []) telling.set(c, (telling.get(c) ?? 0) + 1);
+  const [grootste, n = 0] = [...telling].sort((a, b) => b[1] - a[1])[0] ?? [];
+  const gekozen = selection.categorie?.length === 1 ? selection.categorie[0] : undefined;
+  const afdeling = gekozen ?? (n >= all.length * HOOFDZAKELIJK ? grootste : undefined);
+  const basis = telling.size === 1 ? filterProfielVoorSlug(grootste) : afdeling ? ["categorie", ...filterProfielVoorSlug(afdeling)] : FILTERPROFIEL_GEMENGD;
+  return [...new Set([...basis, ...Object.keys(selection)])];
 }
 
 /**
  * `vorm`: de lijst gaat over één vorm (categorie Rond, Speciale vormen). Anders telt een vormfilter met één waarde.
  * `profiel`: de filters en hun volgorde (src/data/filterprofielen.ts).
+ * `sorts`: de sorteringen, de standaard eerst (zoeken begint met Relevantie: de volgorde van `all`).
  */
-export function buildListing(all: ListingItem[], searchParams: SearchParamsRecord, labels: FacetLabelMap = {}, vorm?: string, profiel?: readonly string[]): ListingData {
-  const keys = profiel ?? profielVan(all);
-  const parsed = parseListState(toUrlParams(searchParams));
-  const selection: Selection = Object.fromEntries(Object.entries(parsed.selection).filter(([k]) => keys.includes(k)));
+export function buildListing(
+  all: ListingItem[],
+  searchParams: SearchParamsRecord,
+  labels: FacetLabelMap = {},
+  vorm?: string,
+  profiel?: readonly string[],
+  sorts: readonly SortOption[] = SORTS,
+): ListingData {
+  const parsed = parseListState(toUrlParams(searchParams), sorts);
+  const keys = profiel ?? profielVan(all, parsed.selection);
+  const selection = bestaandeKeuze(all, Object.entries(parsed.selection).filter(([k]) => keys.includes(k)));
   // Eerst de toonvariant, dan sorteren: "prijs oplopend" volgt de prijs die op de kaart staat.
   const filtered = sortItems(applyFilters(all, selection, parsed.offersOnly).map((i) => metToonvariant(i, selection, vorm)), parsed.sort);
   // Voorbij het einde (een oude link, een filter die de lijst inkort): de laatste pagina die bestaat.
@@ -204,5 +236,6 @@ export function buildListing(all: ListingItem[], searchParams: SearchParamsRecor
     groups: facetGroups(all, selection, state.offersOnly, labels, keys),
     state,
     hasOffers: all.some((i) => i.badges.includes("aanbieding")),
+    ...(sorts === SORTS ? {} : { sorts: [...sorts] }),
   };
 }

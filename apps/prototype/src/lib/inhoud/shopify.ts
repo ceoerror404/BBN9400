@@ -15,6 +15,11 @@ const VERSION = process.env.SHOPIFY_API_VERSION ?? "2025-10";
 export const INHOUD_TAG = "inhoud";
 /** Vangnet zonder webhook: zo lang (s) kan een admin-wijziging hoogstens op zich laten wachten. */
 const VERVERS = 300;
+/** Zo lang (ms) mag Shopify er hoogstens over doen. Elke pagina heeft deze teksten nodig: zonder grens stond de hele winkel stil als Shopify niet antwoordde (SNL-04). */
+const MAX_WACHT_MS = 4000;
+/** Antwoordde Shopify niet, dan vragen we het zo lang (ms) niet opnieuw: een pagina heeft meerdere teksten nodig en wacht dan maar één keer. */
+const PAUZE_MS = 30_000;
+let stilTot = 0;
 
 type RawRef = {
   __typename?: string;
@@ -53,16 +58,29 @@ async function storefront<T>(query: string, variables: Record<string, unknown>):
   const token = process.env.SHOPIFY_STOREFRONT_API_TOKEN;
   if (!domain || !token) return null;
   const header = token.startsWith("shpat_") ? "Shopify-Storefront-Private-Token" : "X-Shopify-Storefront-Access-Token";
-  try {
+  const haal = async (): Promise<T> => {
+    if (Date.now() < stilTot) throw new Error("Shopify antwoordde daarnet niet");
     const res = await fetch(`https://${domain}/api/${VERSION}/graphql.json`, {
       method: "POST",
       headers: { "Content-Type": "application/json", [header]: token },
       body: JSON.stringify({ query, variables }),
-      next: { revalidate: VERVERS, tags: [INHOUD_TAG] },
+      cache: "no-store",
+      signal: AbortSignal.timeout(MAX_WACHT_MS),
+    }).catch((e) => {
+      stilTot = Date.now() + PAUZE_MS;
+      throw e;
     });
     const json = (await res.json().catch(() => ({}))) as { data?: T; errors?: { message: string }[] };
     if (!res.ok || json.errors?.length || !json.data) throw new Error(`HTTP ${res.status} ${json.errors?.map((e) => e.message).join("; ") ?? ""}`);
     return json.data;
+  };
+  try {
+    // De testscripts lezen dit bestand buiten Next: daar is er geen cache.
+    if (!process.env.NEXT_RUNTIME) return await haal();
+    // Niet `fetch` met `next: { revalidate }`: bij het verversen van verlopen teksten laat Next de tijdslimiet dan vallen.
+    // Zo wel, en mislukt het verversen, dan blijven de vorige teksten staan.
+    const { unstable_cache } = await import("next/cache");
+    return await unstable_cache(haal, ["inhoud", domain, VERSION, query, JSON.stringify(variables)], { revalidate: VERVERS, tags: [INHOUD_TAG] })();
   } catch (e) {
     console.warn(`[inhoud] Shopify-metaobjects niet bereikbaar, de site toont de standaardteksten: ${(e as Error).message}`);
     return null;
@@ -71,12 +89,13 @@ async function storefront<T>(query: string, variables: Record<string, unknown>):
 
 /** Eén metaobject, met leeshulpjes per veld. Lege tekstvelden gelden als "niet ingevuld". */
 export class Inhoud {
+  // Gewone velden, geen parameter properties: Node leest dit bestand rechtstreeks in de testscripts.
+  readonly handle: string;
+  readonly type: string;
   private velden: Map<string, RawVeld>;
-  constructor(
-    readonly handle: string,
-    readonly type: string,
-    velden: RawVeld[],
-  ) {
+  constructor(handle: string, type: string, velden: RawVeld[]) {
+    this.handle = handle;
+    this.type = type;
     this.velden = new Map(velden.map((v) => [v.key, v]));
   }
 
@@ -137,9 +156,12 @@ function parseLijst(value: string | null | undefined): string[] {
   }
 }
 
+/** Beelden van Arte tonen we niet (producten staan op draft): dan geldt het beeld uit de code. "artelux" valt hier niet onder. */
+export const IS_ARTE_BEELD = /[-_/]arte[-_.]/i;
+
 function naarBeeld(ref: RawRef | undefined, alt: string): ImageRef | undefined {
   const img = ref?.image;
-  return img?.url ? { src: img.url, alt: img.altText?.trim() || alt } : undefined;
+  return img?.url && !IS_ARTE_BEELD.test(img.url) ? { src: img.url, alt: img.altText?.trim() || alt } : undefined;
 }
 
 /** Het metaobject `handle` van `type`, of null (niet gevonden of Shopify onbereikbaar). */
@@ -160,8 +182,3 @@ export const metaobjecten = cache(async (type: string): Promise<Inhoud[] | null>
   );
   return data ? data.metaobjects.nodes.map((o) => new Inhoud(o.handle, o.type, o.fields)) : null;
 });
-
-/** Vult plaatshouders als {gemeente} in teksten uit de admin in. */
-export function vulIn(tekst: string, waarden: Record<string, string>): string {
-  return tekst.replace(/\{(\w+)\}/g, (m, k: string) => waarden[k] ?? m);
-}

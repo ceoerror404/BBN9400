@@ -30,9 +30,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export const SHOPIFY_CART = process.env.NEXT_PUBLIC_SHOPIFY_WINKELMAND === "1";
 
-const GEEN_FOUT = () => {};
+const DOE_NIETS = () => {};
 /** De lokale mand wijzigt meteen: er valt niets af te wachten en er kan niets mislukken. */
 const METEEN_BEVESTIGD: (variantId?: string) => Promise<string> = () => Promise.resolve("");
+/** Lokaal weet `add` meteen of het maximum bereikt is. */
+const NOOIT_BEGRENSD: (variantId: string) => number | null = () => null;
 /** Bedragen van Shopify zijn er enkel bij de Shopify-mand; lokaal rekent het scherm met de catalogusprijs. */
 const LOKALE_KOSTEN: MandKosten = GEEN_KOSTEN;
 
@@ -59,25 +61,30 @@ function useLocalCart() {
     );
   }, []);
 
+  const stap = useCallback((variantId: string, erbij: number, max = Number.POSITIVE_INFINITY) => {
+    cartStore.set((prev) => prev.map((l) => (l.variantId === variantId ? { ...l, quantity: Math.min(max, round2(l.quantity + erbij)) } : l)));
+  }, []);
+
   const remove = useCallback((variantId: string) => {
     cartStore.set((prev) => prev.filter((l) => l.variantId !== variantId));
   }, []);
 
-  const clear = useCallback(() => cartStore.set([]), []);
-
-  // `bezig`, `fout`, `kosten`, `bestelkorting` en wachten op bevestiging bestaan enkel bij de Shopify-mand; lokaal kan een wijziging niet mislukken.
+  // `laadFout`, `bezig`, `fout`, `kosten`, `bestelkorting` en wachten op bevestiging bestaan enkel bij de Shopify-mand; lokaal kan een wijziging niet mislukken.
   return {
     lines,
     hydrated,
     add,
     setQuantity,
+    stap,
     remove,
-    clear,
     count: lines.length,
+    laadFout: false,
+    opnieuwLaden: DOE_NIETS,
     bezig: false,
     fout: "",
-    wisFout: GEEN_FOUT,
+    wisFout: DOE_NIETS,
     bevestigd: METEEN_BEVESTIGD,
+    begrensd: NOOIT_BEGRENSD,
     kosten: LOKALE_KOSTEN,
     bestelkorting: 0,
     land: LAND_VAN_DE_SITE,
@@ -133,33 +140,96 @@ export const lopendeKassa = {
 
 export const MAX_WISHLIST = 50;
 
-const wishlistStore = createLocalStore<WishlistItem[]>("brunic:verlanglijst:v1", [], (raw) =>
-  Array.isArray(raw)
-    ? raw.filter((i): i is WishlistItem => isObj(i) && typeof i.productId === "string").slice(0, MAX_WISHLIST)
-    : [],
-);
+/**
+ * `open`: de klant bewaarde het product zonder een uitvoering te kiezen (het hartje op een kaart).
+ * `variantId` is dan de uitvoering waarop de productpagina opent; de lijst toont ze als voorbeeld.
+ */
+export type VerlanglijstItem = WishlistItem & { open?: boolean };
+
+/** Eén plaats op de lijst per uitvoering: twee kleuren van dezelfde stof staan naast elkaar. */
+export const verlanglijstSleutel = (i: Pick<WishlistItem, "productId" | "variantId">) => i.variantId ?? `product:${i.productId}`;
+
+// Zelfde sleutel in de browser als vroeger: een oude lijst (hoogstens één uitvoering per product, soms
+// zonder variant) blijft geldig. Ontbrekende varianten vult components/commerce/verlanglijst-aanvullen.tsx aan.
+const wishlistStore = createLocalStore<VerlanglijstItem[]>("brunic:verlanglijst:v1", [], (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const gezien = new Set<string>();
+  return raw
+    .filter((i): i is VerlanglijstItem => isObj(i) && typeof i.productId === "string" && (i.variantId === undefined || typeof i.variantId === "string"))
+    .filter((i) => !gezien.has(verlanglijstSleutel(i)) && gezien.add(verlanglijstSleutel(i)))
+    .slice(0, MAX_WISHLIST);
+});
+
+/** Wat een tik op het hartje deed. `meer` = er staan meerdere uitvoeringen van dit product op de lijst; er is niets gewijzigd. */
+export type VerlanglijstUitkomst = "toegevoegd" | "verwijderd" | "vol" | "meer";
+
+/**
+ * Staat dit al op de lijst? Met een variant telt enkel die uitvoering (variant-ID's zijn uniek over
+ * de hele winkel). Een plaats zonder variant wacht nog op aanvulling en telt voor elke uitvoering.
+ */
+const staatErop = (items: VerlanglijstItem[], productId: string, variantId?: string) =>
+  items.some((i) => (variantId && i.variantId ? i.variantId === variantId : i.productId === productId));
 
 export function useWishlist() {
   const [items, hydrated] = wishlistStore.useStore();
 
-  const has = useCallback((productId: string) => items.some((i) => i.productId === productId), [items]);
+  const has = useCallback((productId: string, variantId?: string) => staatErop(items, productId, variantId), [items]);
 
-  /** @returns de nieuwe toestand (true = staat op de lijst) of null als de lijst vol is. */
-  const toggle = useCallback((productId: string, variantId?: string): boolean | null => {
+  /** Zet iets op de lijst; stond het er al, dan verandert er niets. @returns false als de lijst vol is. */
+  const add = useCallback((productId: string, variantId?: string): boolean => {
     const prev = wishlistStore.get();
-    if (prev.some((i) => i.productId === productId)) {
-      wishlistStore.set(prev.filter((i) => i.productId !== productId));
-      return false;
-    }
-    if (prev.length >= MAX_WISHLIST) return null;
+    if (staatErop(prev, productId, variantId)) return true;
+    if (prev.length >= MAX_WISHLIST) return false;
     wishlistStore.set([...prev, { productId, variantId, addedAt: new Date().toISOString() }]);
     return true;
   }, []);
 
-  const remove = useCallback((productId: string) => wishlistStore.set((p) => p.filter((i) => i.productId !== productId)), []);
+  /** Een doorgestuurde lijst bij de eigen lijst voegen: enkel aanvullen, nooit iets vervangen. */
+  const addAll = useCallback(
+    (nieuw: { productId: string; variantId?: string }[]) => {
+      const voor = wishlistStore.get().length;
+      const geenPlaats = nieuw.filter((n) => !add(n.productId, n.variantId)).length;
+      return { toegevoegd: wishlistStore.get().length - voor, geenPlaats };
+    },
+    [add],
+  );
+
+  const toggle = useCallback(
+    (productId: string, variantId?: string): VerlanglijstUitkomst => {
+      const prev = wishlistStore.get();
+      if (!staatErop(prev, productId, variantId)) return add(productId, variantId) ? "toegevoegd" : "vol";
+      const treffers = prev.filter((i) => staatErop([i], productId, variantId));
+      // Een kaart zonder gekozen kleur haalt enkel weg wat ze zelf bewaarde, nooit alle gekozen kleuren tegelijk.
+      const weg = treffers.length === 1 ? treffers[0] : treffers.find((i) => !i.variantId || i.open);
+      if (!weg) return "meer";
+      wishlistStore.set(prev.filter((i) => i !== weg));
+      return treffers.length > 1 ? "meer" : "verwijderd";
+    },
+    [add],
+  );
+
+  const remove = useCallback((item: VerlanglijstItem) => {
+    const sleutel = verlanglijstSleutel(item);
+    wishlistStore.set((p) => p.filter((i) => verlanglijstSleutel(i) !== sleutel));
+  }, []);
   const clear = useCallback(() => wishlistStore.set([]), []);
 
-  return { items, hydrated, has, toggle, remove, clear, count: items.length };
+  /** Plaatsen zonder variant invullen met de uitvoering waarop de productpagina opent. */
+  const vulAan = useCallback((standaard: Map<string, { productId: string; variantId: string }>) => {
+    wishlistStore.set((prev) => {
+      const gekozen = new Set(prev.map((i) => i.variantId));
+      return prev.flatMap((i) => {
+        const s = i.variantId ? undefined : standaard.get(i.productId);
+        if (!s) return [i];
+        // Die uitvoering staat er al apart op: dan is deze plaats dubbel.
+        if (gekozen.has(s.variantId)) return [];
+        gekozen.add(s.variantId);
+        return [{ ...i, ...s, open: true }];
+      });
+    });
+  }, []);
+
+  return { items, hydrated, has, add, addAll, toggle, remove, clear, vulAan, count: items.length };
 }
 
 /* ---------------- Recent bekeken ---------------- */

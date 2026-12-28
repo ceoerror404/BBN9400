@@ -1,5 +1,6 @@
 import type { CategoryTree } from "./tree";
-import type { CategoryNode, ImageRef } from "./types";
+import type { CategoryNode } from "./types";
+import type { TegelBeeld } from "@/data/beelden";
 import { routes } from "@/lib/routes";
 
 /** Serialiseerbare menuboom (server → client) — afgeleid van de categorieboom. */
@@ -8,7 +9,7 @@ export type MenuNode = {
   name: string;
   slug: string;
   href: string;
-  image?: ImageRef;
+  image?: TegelBeeld;
   children: MenuNode[];
   /** Aantal producten (megamenu). */
   count?: number;

@@ -2,7 +2,7 @@
  * Merklogo's voor de merktegels (homepage "Onze merken" en /merken).
  *
  * De logo's in public/merken/ zijn witte, éénkleurige SVG's (gevectoriseerd uit de
- * leveranciersbestanden in apps/prototype/logo's/) — bedoeld voor op de sfeerfoto, dus op
+ * leveranciersbestanden) — bedoeld voor op de sfeerfoto, dus op
  * een witte achtergrond onzichtbaar. Lano staat er zonder zijn groene/rode vlakken.
  *
  * Een logo toevoegen:

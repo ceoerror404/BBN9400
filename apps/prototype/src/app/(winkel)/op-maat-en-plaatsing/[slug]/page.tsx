@@ -7,16 +7,26 @@ import { toCard } from "@/lib/catalog/view";
 import { routes } from "@/lib/routes";
 import { SITE } from "@/lib/site/config";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
-import { ImageSlot } from "@/components/ui/image-slot";
 import { Carousel } from "@/components/ui/carousel";
 import { Icon } from "@/components/ui/icon";
+import { SectieKop } from "@/components/ui/sectie-kop";
 import { ProductCard } from "@/components/catalog/product-card";
-import { Suspense } from "react";
-import { LeadForm } from "@/components/content/lead-form";
+import { AanvraagForm } from "@/components/content/lead-form";
+import { OpmetingKop, OpmetingKruimels, OpmetingStappen, Stappen } from "@/components/content/opmeting-kop";
+import { OpmaatHero } from "@/components/content/opmaat-hero";
+import { MetTelefoon } from "@/components/content/met-telefoon";
 import { JsonLd } from "@/components/seo/json-ld";
 import { breadcrumbJsonLd, metaDescription } from "@/lib/site/seo";
+import { STREEK, VERDER } from "@/lib/site/teksten";
 
 type Props = { params: Promise<{ slug: string }> };
+
+/** Diensten waar de klant met een offerte begint: de tekst boven het formulier. De andere beginnen met een opmeting. */
+const OFFERTE_TEKST: Record<string, string> = {
+  "tapijt-op-maat": "Geef de maat door als u ze kent. U krijgt vooraf een offerte.",
+  "behang-en-fotobehang": "Geef de maten van uw muur door. Hebt u ze niet, kies dan ‘Opmeting bij u thuis’.",
+  projectinrichting: "Zeg in uw bericht om welke ruimtes het gaat. U krijgt een offerte met de prijs.",
+};
 
 export function generateStaticParams() {
   return SERVICES.map((s) => ({ slug: s.slug }));
@@ -36,10 +46,14 @@ export default async function ServicePage({ params }: Props) {
   if (!service) notFound();
 
   const tree = await catalog.getTree();
-  const related = (await Promise.all(service.relatedCategoryIds.map((id) => catalog.getProductsInCategory(id)))).flat();
+  const related = (await Promise.all((service.strook ?? service.relatedCategoryIds).map((id) => catalog.getProductsInCategory(id)))).flat();
   const cards = [...new Map(related.map((p) => [p.id, p])).values()].sort((a, b) => b.popularity - a.popularity).slice(0, 10).map(toCard);
   const others = SERVICES.filter((s) => s.slug !== slug);
   const isOpmeting = service.slug === "opmeting-aan-huis";
+  const offerteTekst = OFFERTE_TEKST[service.slug];
+  const offerte = Boolean(offerteTekst);
+
+  const heeftUitleg = service.body.length > 0 || Boolean(service.sections?.length);
 
   return (
     <div className="shell-inset">
@@ -50,58 +64,69 @@ export default async function ServicePage({ params }: Props) {
           { name: service.title, path: routes.service(service.slug) },
         ])}
       />
-      <Breadcrumbs items={[{ label: "Op maat & plaatsing", href: routes.services() }, { label: service.title }]} />
+      {isOpmeting ? <OpmetingKruimels titel={service.title} /> : <Breadcrumbs items={[{ label: "Op maat & plaatsing", href: routes.services() }, { label: service.title }]} />}
 
-      <div className="grid items-center gap-8 py-3 lg:grid-cols-2 lg:gap-12">
-        <div>
-          <h1 className="font-display text-[34px] leading-tight lg:text-[48px]">{service.title}</h1>
-          <p className="mt-4 text-base leading-relaxed text-ink-80">{service.summary}</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <a href="#aanvraag" className="btn btn-primary">
-              Aanvraag starten
-            </a>
-            <a href={SITE.phone.href} className="btn btn-outline">
-              <Icon name="phone" size={20} /> {SITE.phone.display}
-            </a>
-          </div>
+      {isOpmeting ? (
+        // Het anker staat hier bij de titel: wie op "Gratis opmeting" klikt, ziet eerst waar hij is.
+        <div id="aanvraag">
+          <OpmetingKop titel={service.title} tekst={service.summary} />
         </div>
-        <ImageSlot src={service.image.src} alt={service.image.alt} priority sizes="(min-width: 1024px) 50vw, 100vw" className="aspect-[4/3] w-full rounded-[var(--radius-tile)]" />
+      ) : (
+        <OpmaatHero titel={service.title} tekst={service.summary} image={service.image} bijschrift={service.bijschrift}>
+          <a href="#aanvraag" className="btn btn-primary max-sm:w-full">
+            {offerte ? "Offerte aanvragen" : "Opmeting aanvragen"}
+          </a>
+          <a href={SITE.phone.href} className="btn btn-outline max-sm:w-full">
+            <Icon name="phone" size={20} /> {SITE.phone.display}
+          </a>
+        </OpmaatHero>
+      )}
+
+      {/* Het formulier staat vóór de uitleg: op gsm meteen onder de titel, op desktop met de stappen ernaast. */}
+      <div className={`grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-2 ${isOpmeting ? "mt-6" : "sectie"}`}>
+        <div id={isOpmeting ? undefined : "aanvraag"}>
+          {!isOpmeting && (
+            <>
+              <h2 className="titel-sectie">{offerte ? "Vraag een offerte" : "Vraag een opmeting"}</h2>
+              <p className="mb-6 mt-2 text-base">{offerteTekst ?? `Wij komen gratis opmeten ${STREEK}. ${VERDER}`}</p>
+            </>
+          )}
+          <AanvraagForm waarvoor={service.waarvoor} start={offerte ? "offerte" : service.start} />
+        </div>
+
+        <section aria-labelledby="stappen">
+          <h2 id="stappen" className="titel-sectie">
+            Zo verloopt het
+          </h2>
+          {isOpmeting ? <OpmetingStappen stappen={service.steps} /> : <Stappen stappen={service.steps} />}
+        </section>
       </div>
 
-      <section aria-labelledby="stappen" className="mt-14">
-        <h2 id="stappen" className="text-2xl font-medium">
-          Zo verloopt het
-        </h2>
-        <ol className="mt-6 grid gap-3 md:grid-cols-4">
-          {service.steps.map((st, i) => (
-            <li key={st.title} className="rounded-[var(--radius-tile)] border border-line p-5">
-              <span className="flex size-10 items-center justify-center rounded-full bg-sand text-sm font-semibold">{i + 1}</span>
-              <p className="mt-4 text-lg font-medium">{st.title}</p>
-              <p className="mt-1 text-[14px] text-ink-80">{st.text}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <div className="mt-14 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
-        <section aria-labelledby="meer-info" className="prose-brunic">
-          <h2 id="meer-info" className="!mt-0">
-            Meer over {service.title.toLowerCase()}
-          </h2>
+      <div className="sectie">
+        <section aria-labelledby={heeftUitleg ? "meer-info" : "welke-producten"} className="prose-brunic max-w-[820px]">
+          {heeftUitleg && (
+            <h2 id="meer-info" className="titel-sectie mb-3">
+              Goed om te weten
+            </h2>
+          )}
           {service.body.map((p, i) => (
-            <p key={i}>{p}</p>
+            <p key={i}>
+              <MetTelefoon tekst={p} />
+            </p>
           ))}
           {/* Blokken met een eigen anker (bv. #rolgordijnen): oude URL's van brunic.be landen hier. */}
           {service.sections?.map((sec) => (
             <div key={sec.id} id={sec.id}>
               <h3 className="mb-2 mt-8 text-xl font-medium text-ink">{sec.title}</h3>
               {sec.paragraphs.map((p, i) => (
-                <p key={i}>{p}</p>
+                <p key={i}>
+                  <MetTelefoon tekst={p} />
+                </p>
               ))}
               {sec.table && (
                 <div className="mb-4 overflow-x-auto">
                   {/* Vaste kolombreedtes: drie kolommen passen zo ook op een scherm van 320 px. */}
-                  <table className="w-full table-fixed border-collapse text-left text-[13px] leading-snug sm:text-[14px]">
+                  <table className="w-full table-fixed border-collapse text-left text-klein leading-snug sm:text-klein">
                     <thead>
                       <tr className="border-b border-line-strong">
                         {sec.table.head.map((h, i) => (h ? <th key={i} scope="col" className="hyphens-auto break-words py-2 pr-3 font-medium text-ink">{h}</th> : <td key={i} />))}
@@ -126,7 +151,9 @@ export default async function ServicePage({ params }: Props) {
               )}
             </div>
           ))}
-          <h2>Welke producten?</h2>
+          <h2 id="welke-producten" className={`titel-sectie mb-3 ${heeftUitleg ? "mt-8" : ""}`}>
+            Welke producten?
+          </h2>
           <p>
             Bekijk onder meer{" "}
             {service.relatedCategoryIds.map((id, i) => {
@@ -143,36 +170,12 @@ export default async function ServicePage({ params }: Props) {
             .
           </p>
         </section>
-
-        <div id="aanvraag">
-          <Suspense>
-            <LeadForm
-              title={isOpmeting ? "Vraag uw gratis opmeting of offerte aan" : "Vraag uw afspraak aan"}
-              intro="Beschrijf kort uw project. Wij nemen nog dezelfde dag contact met u op om een afspraak te plannen."
-              soort={isOpmeting ? "opmeting" : "aanvraag"}
-              productContext={isOpmeting}
-              submitLabel="Aanvraag versturen"
-              allowPhotos
-              fields={[
-                { name: "voornaam", label: "Voornaam", required: true, autoComplete: "given-name", half: true },
-                { name: "naam", label: "Naam", required: true, autoComplete: "family-name", half: true },
-                { name: "email", label: "E-mail", type: "email", required: true, autoComplete: "email", half: true },
-                { name: "telefoon", label: "Telefoon of gsm", type: "tel", required: true, autoComplete: "tel", half: true },
-                { name: "postcode", label: "Postcode", type: "postcode", required: true, autoComplete: "postal-code", half: true },
-                { name: "onderwerp", label: "Waarvoor?", type: "select", required: true, options: SERVICES.map((s) => s.title), half: true },
-                { name: "bericht", label: "Uw project", type: "textarea", placeholder: "Welke ruimte, hoeveel ramen of m², uw wensen en timing…" },
-              ]}
-            />
-          </Suspense>
-        </div>
       </div>
 
       {cards.length > 0 && (
-        <section aria-labelledby="gerelateerd" className="mt-16">
-          <h2 id="gerelateerd" className="mb-5 text-xl font-medium lg:text-2xl">
-            Producten uit ons assortiment
-          </h2>
-          <Carousel label="Producten uit ons assortiment">
+        <section aria-labelledby="gerelateerd" className="sectie">
+          <SectieKop id="gerelateerd" titel="Producten uit onze webshop" />
+          <Carousel label="Producten uit onze webshop">
             {cards.map((c, i) => (
               <ProductCard key={c.id} product={c} tone={i} />
             ))}
@@ -180,14 +183,12 @@ export default async function ServicePage({ params }: Props) {
         </section>
       )}
 
-      <section aria-labelledby="andere-diensten" className="mt-16">
-        <h2 id="andere-diensten" className="mb-5 text-xl font-medium lg:text-2xl">
-          Andere diensten
-        </h2>
-        <ul role="list" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-labelledby="andere-diensten" className="sectie">
+        <SectieKop id="andere-diensten" titel="Andere diensten" />
+        <ul role="list" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
           {others.map((s) => (
             <li key={s.slug}>
-              <Link href={routes.service(s.slug)} className="flex min-h-16 items-center justify-between gap-3 rounded-[var(--radius-tile)] border border-line px-5 py-4 text-[15px] font-medium hover:border-line-strong">
+              <Link href={routes.service(s.slug)} className="flex min-h-16 items-center justify-between gap-3 rounded-[var(--radius-tile)] border border-line-strong px-5 py-4 text-base font-medium hover:border-ink">
                 {s.title} <Icon name="chevronRight" size={18} />
               </Link>
             </li>

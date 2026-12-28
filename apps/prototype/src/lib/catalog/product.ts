@@ -11,14 +11,11 @@ export function formatQuantity(q: number): string {
   return num.format(q);
 }
 
-export const UNIT_SUFFIX: Record<SalesUnit, string> = {
-  stuk: "",
-  meter: "/ m",
-  m2: "/ m²",
-  rol: "/ rol",
-  set: "/ set",
-  doos: "/ doos",
-};
+/** De eenheid voluit na de prijs: "€ 11,99 per m²". Stof heet "per meter stof", zodat niemand een gordijnprijs leest. */
+export function eenheidInWoorden(unit: SalesUnit, type?: string): string {
+  if (unit === "meter") return type === "Gordijnstof" ? "per meter stof" : "per meter";
+  return { stuk: "", m2: "per m²", rol: "per rol", set: "per set", doos: "per doos" }[unit];
+}
 
 export const UNIT_NAME: Record<SalesUnit, { one: string; many: string; short: string }> = {
   stuk: { one: "stuk", many: "stuks", short: "st." },
@@ -52,24 +49,22 @@ export const BIJZONDERE_VORM = new Set(["Rond", "Organisch", "Loper"]);
 
 export const isStaal = (v: Variant) => Object.values(v.options).some((w) => /staal/i.test(w));
 
+/**
+ * Heeft een prijs, maar gaat toch via een offerte: de rolbreedte (vasttapijt) of de rolmaat (behang)
+ * ontbreekt, dus de klant kan niet weten hoeveel hij moet bestellen. Vult iemand de maat in Shopify in,
+ * dan is het product bij de volgende build vanzelf weer online te bestellen.
+ */
+export function viaOfferte(p: Pick<Product, "pricing" | "rol" | "dimensions">): boolean {
+  if (p.pricing !== "fixed" || !p.rol) return false;
+  if (p.rol.soort === "vloer") return p.rol.breedtes.length === 0;
+  // Een paneel heeft geen rolmaat, maar wel een afmeting.
+  return !(p.rol.breedteCm && p.rol.lengteCm) && !p.dimensions.some((s) => s.label === "Afmeting" && s.value);
+}
+
 export function isPurchasable(p: Product, v?: Variant): boolean {
-  if (p.pricing !== "fixed") return false;
+  if (p.pricing !== "fixed" || viaOfferte(p)) return false;
   const variant = v ?? p.variants[0];
   return Boolean(variant?.price) && variant.availability !== "uitverkocht";
-}
-
-/** Laagste variantprijs (de "vanaf"-prijs op kaarten). */
-export function lowestPrice(p: Product): Price | null {
-  let best: Price | null = null;
-  for (const v of p.variants) {
-    if (v.price && (!best || v.price.amount.amount < best.amount.amount)) best = v.price;
-  }
-  return best;
-}
-
-export function hasPriceRange(p: Product): boolean {
-  const amounts = new Set(p.variants.map((v) => v.price?.amount.amount).filter((a) => a !== undefined));
-  return amounts.size > 1;
 }
 
 /** Korting in procent t.o.v. de vergelijkingsprijs (enkel weergave). */
@@ -88,7 +83,7 @@ export function variantById(p: Product, id: string | undefined): Variant | undef
 
 /**
  * Beelden voor de gekozen variant: die van haar kleur en de beelden zonder kleur. Beelden van andere
- * kleuren vallen weg. Bruikbare foto's eerst, dan sfeerfoto's, rolfoto's als laatste, en bij een
+ * kleuren vallen altijd weg, ook als er dan geen overblijft. Bruikbare foto's eerst, dan sfeerfoto's, rolfoto's als laatste, en bij een
  * bijzondere vorm (rond, organisch, loper) de foto in die vorm vooraan.
  */
 export function imagesForVariant(p: Product, v: Variant | undefined): ProductImage[] {
@@ -96,7 +91,7 @@ export function imagesForVariant(p: Product, v: Variant | undefined): ProductIma
   const values = new Set(Object.values(v.options));
   const specific = p.images.filter((img) => img.optionValue && values.has(img.optionValue));
   const shared = p.images.filter((img) => !img.optionValue);
-  const list = specific.length || shared.length ? [...specific, ...shared] : p.images;
+  const list = [...specific, ...shared];
   const vormRang = (img: ProductImage) => (!img.vorm ? 0 : img.vorm === v.vorm ? -1 : 1);
   return [...list].sort((a, b) => fotoTrede(a) - fotoTrede(b) || vormRang(a) - vormRang(b));
 }

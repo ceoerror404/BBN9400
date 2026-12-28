@@ -69,7 +69,7 @@ export async function vergelijkMetShopify(): Promise<Verschil> {
   let after: string | null = null;
   do {
     const d: { products: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: VingerNode[] }; collections: { nodes: { handle: string; title: string }[] } } =
-      await storefront(VINGERAFDRUK, { after });
+      await storefront(VINGERAFDRUK, { after }, { timeoutMs: 30_000 });
     for (const p of d.products.nodes) nu.set(p.id, regel(p.updatedAt, p.availableForSale, p.collections.nodes.map((c) => c.handle)));
     if (!after) collecties = d.collections.nodes;
     after = d.products.pageInfo.hasNextPage ? d.products.pageInfo.endCursor : null;

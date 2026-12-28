@@ -17,8 +17,11 @@ export const routes = {
   catalog: () => "/catalogus",
   /** Categorie op elke diepte: /catalogus/behang/effen */
   category: (node: Pick<CategoryNode, "path">) => `/catalogus/${node.path.map(encodeURIComponent).join("/")}`,
-  product: (slug: string, variantId?: string) =>
-    variantId ? `/product/${encodeURIComponent(slug)}?variant=${encodeURIComponent(variantId)}` : `/product/${encodeURIComponent(slug)}`,
+  /** `breedteOpen`: de variant bepaalt enkel de kleur, de rolbreedte kiest de klant zelf (vinyl, vasttapijt). */
+  product: (slug: string, variantId?: string, breedteOpen?: boolean) =>
+    variantId ? `/product/${encodeURIComponent(slug)}?variant=${encodeURIComponent(variantId)}${breedteOpen ? "&breedte=kies" : ""}` : `/product/${encodeURIComponent(slug)}`,
+  /** Vanuit de winkelmand: wat de klant op de productpagina kiest, komt in de plaats van deze uitvoering. */
+  wijzigRegel: (slug: string, variantId: string) => `${routes.product(slug, variantId)}&wijzig=${encodeURIComponent(variantId)}`,
   search: (q?: string) => (q ? `/zoeken?q=${encodeURIComponent(q)}` : "/zoeken"),
   offers: (categorySlug?: string) => withCategory("/aanbiedingen", categorySlug),
   newArrivals: (categorySlug?: string) => withCategory("/nieuw-binnen", categorySlug),
@@ -33,10 +36,12 @@ export const routes = {
    * Maatwerk (stoffen, tapijt, vasttapijt) gaat naar de opmetingspagina; anders (behang …)
    * naar het contactformulier, want daar hoort geen opmeting aan huis bij.
    */
-  quote: (o: { product?: string; variant?: string; wishlist?: boolean; naarWinkel?: boolean }) => {
+  quote: (o: { product?: string; variant?: string; breedteOpen?: boolean; offerte?: boolean; wishlist?: boolean; naarWinkel?: boolean }) => {
     const q = new URLSearchParams();
     if (o.product) q.set("product", o.product);
     if (o.variant) q.set("variant", o.variant);
+    if (o.variant && o.breedteOpen) q.set("breedte", "kies");
+    if (o.offerte && !o.naarWinkel) q.set("start", "offerte");
     if (o.wishlist) q.set("verlanglijst", "1");
     return o.naarWinkel ? `/winkel-en-contact?${q.toString()}#formulier` : `/op-maat-en-plaatsing/opmeting-aan-huis?${q.toString()}#aanvraag`;
   },

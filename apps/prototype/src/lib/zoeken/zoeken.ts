@@ -1,49 +1,55 @@
 /**
  * Zoeken met Shopify Search (Storefront API: `search` en `predictiveSearch`). Enkel serverzijdig.
  *
- * Shopify bepaalt wat er gevonden wordt en in welke volgorde: de doorzochte velden, tikfouten,
- * woordvormen, en de boosts en filters uit de app Search & Discovery. De site legt daar niets
- * bovenop: geen eigen rangschikking, geen eigen synoniemen, geen eigen tekstvergelijking.
+ * Shopify bepaalt de volgorde: de doorzochte velden, tikfouten, woordvormen en de boosts uit de app
+ * Search & Discovery. Het bepaalt ook wat er gevonden wordt, met één uitzondering: is de zoekterm een
+ * afdeling, merk of productsoort van de site ("tapijten", "tarkett"), eventueel met een kenmerk erbij
+ * ("blauw behang"), dan staat er de lijst van de site zelf (eigenLijst in ./wegen.ts). Naast de producten
+ * staan de afdelingen en diensten die bij de zoekterm horen.
+ *
+ * De filters en de andere sorteringen zijn die van de site (lib/catalog/listing.ts), op de gevonden
+ * producten: dezelfde namen, waarden en aantallen als op een categoriepagina (27/12/2026). Vroeger kwamen
+ * ze van Shopify, met andere namen ("Kleurfamilie", "Lengte (cm)") en zonder Merk, Soort of aantallen.
  *
  * Wat Shopify teruggeeft zijn product-ID's. De kaart (beeld, prijs per eenheid, "op aanvraag",
  * samengevoegde ontwerpen) komt uit de catalogus van de site, dezelfde als op elke andere lijst.
  * Een product dat Shopify vindt maar dat niet op de site staat (geen gekoppelde collectie, of
  * nieuwer dan de momentopname), valt weg: het zou ook geen productpagina hebben.
  *
- * Aantallen: Shopify telt Shopify-producten en stopt bij 1000; de site voegt ontwerpen samen
- * (lib/catalog/ontwerpen.ts). Er staat dus enkel een totaal als alle resultaten opgehaald zijn:
- * dan is het het aantal kaarten. Om dezelfde reden tonen de filterwaarden geen aantal.
+ * Aantallen: Shopify geeft hoogstens 1000 resultaten per zoekopdracht. Komt een andere zoekterm daaraan, dan
+ * is het echte totaal niet gekend: de lijst en de filterwaarden tonen dan geen aantal.
  *
  * docs/zoeken.md beschrijft de werking, de verschillen met de vroegere zoekfunctie en wat in de
  * Shopify-admin ingesteld wordt.
  */
 import { SHOPIFY_HOOFDCOLLECTIE } from "@/data/shopify-bron";
-import { PAGE_SIZE, PRICE_BUCKETS, SWATCH_COLORS, waardeId, type Bucket, type FacetGroup, type FacetOption, type Selection, type SortOption } from "@/lib/catalog/filters";
-import { toUrlParams, type ListingData, type SearchParamsRecord } from "@/lib/catalog/listing";
+import { SORTS, type SortOption } from "@/lib/catalog/filters";
+import { buildListing, type ListingData, type SearchParamsRecord } from "@/lib/catalog/listing";
 import { catalog } from "@/lib/catalog/repository";
 import { ancestry, type CategoryTree } from "@/lib/catalog/tree";
 import type { Product } from "@/lib/catalog/types";
-import { kaartVan, type CardProduct } from "@/lib/catalog/view";
+import { facetLabelsFor, kaartVan, toListingItem, type CardProduct } from "@/lib/catalog/view";
 import { routes } from "@/lib/routes";
 import { storefront, type StorefrontOpties } from "@/lib/shopify/storefront";
 import { paginaVanShopify, type Paginasuggestie } from "./paginas";
+import { bedoeldeTerm, eigenLijst, exacteTitelEerst, genoemdeLijst, uniek, wegenVoor, type Categoriesuggestie, type OpMaat, type Wegen } from "./wegen";
 
 /** Shopify Search geeft hoogstens zoveel resultaten, ook bij het pagineren, en telt niet verder. */
 const MAX_SHOPIFY = 1000;
 /** Het grootste aantal dat Shopify per verzoek geeft. We vragen enkel ID's, dus dat blijft licht. */
 const PER_VERZOEK = 250;
-const MAX_PAGINA = Math.ceil(MAX_SHOPIFY / PAGE_SIZE);
 const TIMEOUT_MS = 8000;
 /** Suggesties in het zoekveld. */
 const MAX_SUGGESTIES = 6;
+/** Zoveel producten staan er hoogstens op de eerste rij van de resultaten. */
+const EERSTE_RIJ = 4;
+/** Zo lang blijft een resultaat in het geheugen: een filterklik zoekt dan niet opnieuw bij Shopify. */
+const BEWAAR_MS = 5 * 60 * 1000;
+const MAX_BEWAARD = 200;
 export const MAX_ZOEKTERM = 120;
 
-/** De eerste is de standaard. Shopify Search sorteert enkel op relevantie en op prijs. */
-export const ZOEK_SORTERINGEN: SortOption[] = [
-  { value: "relevantie", label: "Relevantie" },
-  { value: "prijs-op", label: "Prijs oplopend" },
-  { value: "prijs-af", label: "Prijs aflopend" },
-];
+/** De eerste is de standaard: de volgorde van Shopify Search. Daarna de sorteringen van elke andere lijst. */
+export const ZOEK_SORTERINGEN: SortOption[] = [{ value: "relevantie", label: "Relevantie" }, ...SORTS.filter((s) => s.value !== "aanbevolen")];
 
 /**
  * De zoekterm zoals hij naar Shopify gaat. Een dubbelepunt is in Shopify zoeksyntaxis ("veld:waarde")
@@ -61,35 +67,15 @@ const kortId = (gid: string) => gid.split("/").pop() ?? gid;
 
 /* ---------------- Shopify ---------------- */
 
-type RawWaarde = { id: string; label: string; count: number; input: unknown; swatch: { color: string | null } | null };
-type RawFilter = { id: string; label: string; type: "LIST" | "PRICE_RANGE" | "BOOLEAN"; values: RawWaarde[] };
 type RawZoek = { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { id?: string }[] };
-/** Eén filter in `productFilters` (Storefront API › ProductFilter). */
-type ProductFilter = Record<string, unknown>;
-
-const FILTERS = /* GraphQL */ `productFilters { id label type values { id label count input swatch { color } } }`;
 
 const IDS = /* GraphQL */ `
-  query ZoekProducten($q: String!, $first: Int!, $after: String, $filters: [ProductFilter!], $sortKey: SearchSortKeys, $reverse: Boolean) {
-    search(query: $q, first: $first, after: $after, types: [PRODUCT], productFilters: $filters, sortKey: $sortKey, reverse: $reverse) {
+  query ZoekProducten($q: String!, $first: Int!, $after: String) {
+    search(query: $q, first: $first, after: $after, types: [PRODUCT], sortKey: RELEVANCE) {
       totalCount
       pageInfo { hasNextPage endCursor }
       nodes { ... on Product { id } }
     }
-  }
-`;
-
-const BASIS = /* GraphQL */ `
-  query ZoekBasis($q: String!) {
-    search(query: $q, first: 1, types: [PRODUCT]) { ${FILTERS} }
-  }
-`;
-
-/** De filters bij de huidige keuze, en per prijsklasse of ze resultaten heeft (elk een eigen `search`, in één verzoek). */
-const FACETTEN = /* GraphQL */ `
-  query ZoekFilters($q: String!, $filters: [ProductFilter!]${PRICE_BUCKETS.map((_, i) => `, $p${i}: [ProductFilter!]`).join("")}) {
-    search(query: $q, first: 1, types: [PRODUCT], productFilters: $filters) { ${FILTERS} }
-    ${PRICE_BUCKETS.map((_, i) => `p${i}: search(query: $q, first: 1, types: [PRODUCT], productFilters: $p${i}) { totalCount }`).join("\n    ")}
   }
 `;
 
@@ -117,8 +103,6 @@ const VOORSPEL = /* GraphQL */ `
 
 /* ---------------- categorieën en pagina's ---------------- */
 
-export type Categoriesuggestie = { id: string; name: string; href: string; trail: string };
-
 /** De categorie van de site achter een Shopify-collectie (src/data/shopify-bron.ts), als ze getoond wordt. */
 function categorieVanCollectie(tree: CategoryTree, handle: string): Categoriesuggestie | undefined {
   const hoofd = Object.entries(SHOPIFY_HOOFDCOLLECTIE).find(([, h]) => h === handle)?.[0];
@@ -129,9 +113,36 @@ function categorieVanCollectie(tree: CategoryTree, handle: string): Categoriesug
   return { id: node.id, name: node.name, href: routes.category(node), trail: pad.slice(0, -1).map((c) => c.name).join(" › ") };
 }
 
-function uniek<T>(lijst: (T | undefined)[], sleutel: (x: T) => string): T[] {
-  const gezien = new Set<string>();
-  return lijst.filter((x): x is T => x !== undefined && !gezien.has(sleutel(x)) && Boolean(gezien.add(sleutel(x))));
+/** Hoeveel afdelingen, en hoeveel diensten en pagina's, er samen met de producten getoond worden. */
+const MAX_WEGEN = 3;
+
+/** De eigen afdelingen en diensten eerst, daarna wat Shopify erbij vindt. */
+function metShopify(eigen: Wegen, categories: (Categoriesuggestie | undefined)[], pages: (Paginasuggestie | undefined)[]): Wegen {
+  const dienst = eigen.opMaat?.href.split("#")[0];
+  return {
+    ...eigen,
+    categories: uniek([...eigen.categories, ...categories], (c) => c.href).slice(0, MAX_WEGEN),
+    pages: uniek([...eigen.pages, ...pages], (p) => p.href).filter((p) => p.href !== dienst).slice(0, MAX_WEGEN),
+  };
+}
+
+/**
+ * Noemt de zoekterm een afdeling, dan enkel wat daar staat. Blijft er niets over, dan alles.
+ *
+ * Een product van elders met precies die naam ("behang papercut" is een tapijt) komt pas op plaats `naElders`:
+ * gordijnstoffen heten ook Eik, Ivoor of Salie, en wie "eik vinyl" zoekt, wil eerst vinyl zien (RT-35).
+ */
+async function binnenAfdeling(q: string, producten: Product[], naElders: number): Promise<Product[]> {
+  const plek = await genoemdeLijst(q);
+  if (!plek) return producten;
+  const hier = (p: Product) => plek.ids.has(p.id);
+  if (plek.onderwerp) {
+    const uit = producten.filter((p) => hier(p) || plek.genoemd.some((g) => g.id === p.id));
+    return uit.some(hier) ? uit : plek.onderwerp.length ? plek.onderwerp : producten;
+  }
+  const erin = uniek([...plek.genoemd.filter(hier), ...producten.filter(hier), ...(plek.onder ?? [])], (p) => p.id);
+  const samen = [...erin.slice(0, naElders), ...plek.genoemd.filter((p) => !hier(p)), ...erin.slice(naElders)];
+  return samen.length ? samen : producten;
 }
 
 /** Producten van de site bij Shopify-ID's, in dezelfde volgorde. Een samengevoegd ontwerp komt één keer voor. */
@@ -149,6 +160,7 @@ export type Zoeksuggesties = {
   products: Productsuggestie[];
   categories: Categoriesuggestie[];
   pages: Paginasuggestie[];
+  opMaat?: OpMaat;
   /** Zoektermen die Shopify voorstelt (uit de catalogus en uit wat klanten zochten). */
   queries: string[];
 };
@@ -162,273 +174,178 @@ type RawVoorspel = {
   } | null;
 };
 
+/**
+ * "Tapijt woonkamer": de tien voorstellen van Shopify zijn allemaal behang, terwijl de resultatenpagina tapijten toont
+ * (RT-46). Horen er te weinig bij de genoemde afdeling, dan kijken we in alle resultaten, zoals die pagina. Die blijven
+ * even bewaard, dus Enter is daarna meteen klaar.
+ */
+async function genoegVoor(q: string, gevonden: Product[], opties: StorefrontOpties): Promise<Product[]> {
+  const plek = await genoemdeLijst(q);
+  if (!plek || plek.onder || gevonden.filter((p) => plek.ids.has(p.id)).length >= Math.min(MAX_SUGGESTIES, plek.ids.size)) return gevonden;
+  try {
+    return await productenVan(await bewaard(q, { timeoutMs: TIMEOUT_MS, ...opties }).ids);
+  } catch {
+    return gevonden;
+  }
+}
+
 /** Suggesties tijdens het typen (Shopify Predictive Search). Gooit een fout als Shopify niet antwoordt. */
 export async function zoekSuggesties(q: string, opties: StorefrontOpties = {}): Promise<Zoeksuggesties> {
   const { predictiveSearch: r } = await storefront<RawVoorspel>(VOORSPEL, { q }, { timeoutMs: TIMEOUT_MS, ...opties });
-  if (!r) return { products: [], categories: [], pages: [], queries: [] };
+  const eigen = await wegenVoor(q, { typend: true });
+  if (!r) return { products: [], ...eigen, queries: [] };
   const tree = await catalog.getTree();
-  const producten = await productenVan(r.products.map((p) => p.id));
+  const gevonden = await productenVan(r.products.map((p) => p.id));
+  // Zoals op de resultatenpagina: bij "tapijten" geen behang met "tapijt" in de naam.
+  // Shopify geeft er maar tien: horen er daarvan te weinig bij, dan vult de lijst van de site aan.
+  const lijst = await eigenLijst(q);
+  const hoort = new Set(lijst?.map((p) => p.id));
+  const producten = exacteTitelEerst(q, lijst ? uniek([...gevonden.filter((p) => hoort.has(p.id)), ...lijst], (p) => p.id) : await binnenAfdeling(q, await genoegVoor(q, gevonden, opties), MAX_SUGGESTIES - 1));
   return {
     products: producten.slice(0, MAX_SUGGESTIES).map((p) => {
       const { id, slug, title, brand, type, image, pricing, price, fromPrice } = kaartVan(p);
       return { id, slug, title, brand, type, image, pricing, price, fromPrice };
     }),
-    categories: uniek(r.collections.map((c) => categorieVanCollectie(tree, c.handle)), (c) => c.id).slice(0, MAX_SUGGESTIES),
-    pages: uniek(r.pages.map((p) => paginaVanShopify(p.handle, p.title)), (p) => p.href).slice(0, 4),
+    ...metShopify(
+      eigen,
+      r.collections.map((c) => categorieVanCollectie(tree, c.handle)),
+      r.pages.map((p) => paginaVanShopify(p.handle, p.title)),
+    ),
     queries: uniek(r.queries.map((s) => s.text.trim()), (s) => s.toLowerCase()).filter((s) => s.toLowerCase() !== q.toLowerCase()).slice(0, 5),
   };
 }
 
-/* ---------------- filters ---------------- */
-
-/**
- * Standaardfilters van Shopify. De winkel staat in het Engels, dus Shopify noemt ze "Price" en
- * "Availability"; filters op een metafield of optie dragen de naam uit Search & Discovery.
- */
-const STANDAARD: Record<string, { key: string; label: string; waarden?: Record<string, string> }> = {
-  "filter.v.price": { key: "prijs", label: "Prijs" },
-  "filter.v.availability": { key: "beschikbaarheid", label: "Beschikbaarheid", waarden: { "1": "Op voorraad", "0": "Niet op voorraad" } },
-  "filter.p.vendor": { key: "merk", label: "Merk" },
-  "filter.p.product_type": { key: "type", label: "Type" },
-};
-
-/** Parameters van de zoekpagina die geen filter zijn. */
-const GEEN_FILTER = new Set(["q", "sorteer", "pagina", "tot"]);
-
-type Bron = {
-  id: string;
-  /** De URL-parameter: het laatste deel van het Shopify-ID (filter.p.m.brunic.kleurfamilie → kleurfamilie). */
-  key: string;
-  label: string;
-  type: RawFilter["type"];
-  /** Waarde-ID (in de URL) → label en de invoer die Shopify voor die waarde verwacht. */
-  waarden: Map<string, { label: string; input: ProductFilter }>;
-};
-
-const waardeSleutel = (f: RawFilter, v: RawWaarde) => waardeId(v.id.startsWith(`${f.id}.`) ? v.id.slice(f.id.length + 1) : v.label) || waardeId(v.label);
-
-function invoer(input: unknown): ProductFilter | undefined {
-  try {
-    const v = typeof input === "string" ? (JSON.parse(input) as unknown) : input;
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as ProductFilter) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** De filters van Shopify, elk met zijn URL-parameter. Botst een naam, dan het volledige ID. */
-function bronnenVan(filters: RawFilter[]): Bron[] {
-  const gebruikt = new Set(GEEN_FILTER);
-  return filters.map((f) => {
-    const vast = STANDAARD[f.id];
-    let key = vast?.key ?? waardeId(f.id.split(".").pop() ?? f.id);
-    if (!key || gebruikt.has(key)) key = waardeId(f.id.replace(/^filter\./, ""));
-    gebruikt.add(key);
-    const waarden: Bron["waarden"] = new Map();
-    for (const v of f.values) {
-      const input = invoer(v.input);
-      const id = waardeSleutel(f, v);
-      if (input && !waarden.has(id)) waarden.set(id, { label: vast?.waarden?.[id] ?? v.label, input });
-    }
-    return { id: f.id, key, label: vast?.label ?? f.label, type: f.type, waarden };
-  });
-}
-
-/** Prijsklasse van de site → het prijsbereik voor Shopify (beide grenzen inbegrepen). "Op aanvraag" staat in Shopify als € 0. */
-function prijsBereik(b: Bucket): { min: number; max?: number } {
-  if (Number.isNaN(b.min)) return { min: 0, max: 0 };
-  return { min: Math.max(b.min, 0.01), ...(Number.isFinite(b.max) ? { max: b.max - 0.01 } : {}) };
-}
-
-/** De keuze uit de URL, enkel met filters en waarden die Shopify voor deze zoekterm kent. */
-function leesKeuze(params: URLSearchParams, bronnen: Bron[]): { selection: Selection; inputs: ProductFilter[]; prijs?: Bucket } {
-  const selection: Selection = {};
-  const inputs: ProductFilter[] = [];
-  let prijs: Bucket | undefined;
-  for (const b of bronnen) {
-    const gevraagd = [...new Set((params.get(b.key) ?? "").split(",").map(waardeId).filter(Boolean))];
-    if (gevraagd.length === 0) continue;
-    if (b.type === "PRICE_RANGE") {
-      // Shopify kent één prijsbereik: bij meerdere telt enkel het eerste.
-      prijs = PRICE_BUCKETS.find((k) => k.value === gevraagd[0]);
-      if (prijs) selection[b.key] = [prijs.value];
-      continue;
-    }
-    const geldig = gevraagd.filter((id) => b.waarden.has(id));
-    if (geldig.length === 0) continue;
-    selection[b.key] = geldig;
-    inputs.push(...geldig.map((id) => b.waarden.get(id)!.input));
-  }
-  return { selection, inputs, prijs };
-}
-
-/**
- * De filtergroepen voor de lijst, in de volgorde van Search & Discovery. Een waarde zonder
- * resultaten verdwijnt, een gekozen waarde blijft staan. Een filter verschijnt enkel als hij de
- * lijst kan verkleinen (minstens twee waarden): zo valt "Beschikbaarheid" weg zolang Shopify geen
- * voorraad volgt en alles "op voorraad" staat.
- */
-function bouwGroepen(filters: RawFilter[], bronnen: Bron[], selection: Selection, klasseHeeftResultaten: boolean[]): FacetGroup[] {
-  const groepen: FacetGroup[] = [];
-  for (const f of filters) {
-    const bron = bronnen.find((b) => b.id === f.id);
-    if (!bron) continue;
-    const gekozen = selection[bron.key] ?? [];
-    let options: FacetOption[];
-    if (f.type === "PRICE_RANGE") {
-      options = PRICE_BUCKETS.filter((k, i) => klasseHeeftResultaten[i] || gekozen.includes(k.value)).map((k) => ({ value: k.value, label: k.label }));
-    } else {
-      options = f.values
-        .map((v) => ({ v, id: waardeSleutel(f, v) }))
-        .filter(({ v, id }) => bron.waarden.has(id) && (v.count > 0 || gekozen.includes(id)))
-        .map(({ v, id }) => {
-          const label = bron.waarden.get(id)!.label;
-          const swatch = v.swatch?.color ?? SWATCH_COLORS[label];
-          return { value: id, label, ...(swatch ? { swatch } : {}) };
-        });
-      // Een gekozen waarde die Shopify bij deze combinatie niet meer teruggeeft, blijft afvinkbaar.
-      for (const id of gekozen) if (!options.some((o) => o.value === id)) options.push({ value: id, label: bron.waarden.get(id)?.label ?? id });
-    }
-    if (options.length < 2 && gekozen.length === 0) continue;
-    if (f.type === "PRICE_RANGE") {
-      groepen.push({ def: { key: bron.key, label: bron.label, kind: "bucket", buckets: PRICE_BUCKETS, enkel: true }, options });
-      continue;
-    }
-    // Kleurbolletjes enkel als elke waarde een kleur is: "Naturel" bij Materiaal is er geen.
-    const kleuren = options.every((o) => o.swatch);
-    groepen.push({
-      def: { key: bron.key, label: bron.label, kind: kleuren ? "swatch" : "list" },
-      options: kleuren ? options : options.map(({ value, label }) => ({ value, label })),
-    });
-  }
-  return groepen;
-}
-
 /* ---------------- resultaten ---------------- */
 
-type Fase = { filters: ProductFilter[]; sortKey: "RELEVANCE" | "PRICE"; reverse: boolean };
+/** Alle product-ID's bij een zoekterm, de beste eerst, tot Shopify er geen meer geeft. */
+async function haalIds(q: string, opties: StorefrontOpties): Promise<string[]> {
+  const ids: string[] = [];
+  let after: string | null = null;
+  // De tijdslimiet geldt voor de hele reeks verzoeken samen: de bezoeker wacht op alles.
+  const einde = Date.now() + TIMEOUT_MS;
+  do {
+    const { search }: { search: RawZoek } = await storefront<{ search: RawZoek }>(
+      IDS,
+      { q, first: PER_VERZOEK, after },
+      { ...opties, timeoutMs: Math.max(1, einde - Date.now()) },
+    );
+    ids.push(...search.nodes.flatMap((n) => (n.id ? [n.id] : [])));
+    after = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : null;
+  } while (after && ids.length < MAX_SHOPIFY);
+  return ids;
+}
+
+type Bewaard = { tijd: number; ids: Promise<string[]> };
+const BEWAARD = new Map<string, Bewaard>();
+
+/** Het resultaat van een zoekterm, kort bewaard. Een mislukt verzoek blijft niet staan. */
+function bewaard(q: string, opties: StorefrontOpties): Bewaard {
+  const sleutel = q.toLowerCase();
+  const nu = Date.now();
+  const vorige = BEWAARD.get(sleutel);
+  if (vorige && nu - vorige.tijd < BEWAAR_MS) return vorige;
+  const nieuw: Bewaard = { tijd: nu, ids: haalIds(q, opties) };
+  nieuw.ids.catch(() => BEWAARD.delete(sleutel));
+  BEWAARD.delete(sleutel);
+  BEWAARD.set(sleutel, nieuw);
+  while (BEWAARD.size > MAX_BEWAARD) BEWAARD.delete(BEWAARD.keys().next().value!);
+  return nieuw;
+}
 
 /**
- * Haalt producten op tot er `nodig` zijn of tot Shopify er geen meer heeft, met de paginering van
- * Shopify (cursor). `volledig`: alle resultaten zijn opgehaald. `afgekapt`: Shopify stopte bij zijn
- * maximum, er bestaan dus mogelijk meer resultaten dan hij geeft.
+ * De gevonden producten, de beste eerst. `afgekapt`: Shopify stopte bij zijn maximum en het totaal is niet gekend.
+ *
+ * Kent de site elk woord van de zoekterm, dan is het haar eigen lijst, in de volgorde van Shopify (eigenLijst in
+ * ./wegen.ts). Is het enkel een kenmerk ("antraciet", "wasbaar"), dan vult die lijst aan wat Shopify vindt, want
+ * dat kijkt niet in elk kenmerk. Anders is het wat Shopify vindt, binnen de afdeling die de klant noemt. Een filter of sortering verkleint of herschikt die lijst enkel:
+ * er komt nooit iets bij.
  */
-async function haalProducten(q: string, fasen: Fase[], nodig: number, opties: StorefrontOpties): Promise<{ producten: Product[]; volledig: boolean; afgekapt: boolean }> {
-  const producten: Product[] = [];
-  const gezien = new Set<string>();
-  let afgekapt = false;
-  let verzoeken = 0;
-  for (const [i, fase] of fasen.entries()) {
-    // Een volgende fase enkel als er nog producten nodig zijn, of als ze het totaal goedkoop compleet maakt.
-    if (i > 0 && producten.length >= nodig && verzoeken >= 2) return { producten, volledig: false, afgekapt };
-    let after: string | null = null;
-    do {
-      const { search }: { search: RawZoek } = await storefront<{ search: RawZoek }>(
-        IDS,
-        { q, first: PER_VERZOEK, after, filters: fase.filters, sortKey: fase.sortKey, reverse: fase.reverse },
-        opties,
-      );
-      verzoeken++;
-      if (search.totalCount >= MAX_SHOPIFY) afgekapt = true;
-      for (const p of await productenVan(search.nodes.map((n) => n.id))) {
-        if (gezien.has(p.id)) continue;
-        gezien.add(p.id);
-        producten.push(p);
-      }
-      after = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : null;
-    } while (after && producten.length < nodig);
-    if (after) return { producten, volledig: false, afgekapt };
+async function haalProducten(q: string, opties: StorefrontOpties): Promise<{ producten: Product[]; afgekapt: boolean }> {
+  const { producten, afgekapt } = await haalLijst(q, opties);
+  return { producten: exacteTitelEerst(q, producten), afgekapt };
+}
+
+async function haalLijst(q: string, opties: StorefrontOpties): Promise<{ producten: Product[]; afgekapt: boolean }> {
+  const ids = await bewaard(q, opties).ids;
+  const beste = await productenVan(ids);
+  const vol = ids.length >= MAX_SHOPIFY;
+  const eigen = await eigenLijst(q);
+  if (!eigen) {
+    const metKenmerk = await eigenLijst(q, { zonderAfdeling: true });
+    if (!metKenmerk) {
+      const binnen = await binnenAfdeling(q, beste, EERSTE_RIJ);
+      // Beperkt tot een afdeling is de lijst volledig zoals ze er staat, ook als Shopify verderop nog iets anders had.
+      return { producten: binnen, afgekapt: vol && binnen.length === beste.length };
+    }
+    // Stopte Shopify bij zijn maximum, dan is enkel de eigen lijst volledig.
+    if (!vol) return { producten: uniek([...beste, ...metKenmerk], (p) => p.id), afgekapt: false };
+    const kent = new Set(metKenmerk.map((p) => p.id));
+    return { producten: uniek([...beste.filter((p) => kent.has(p.id)), ...metKenmerk], (p) => p.id), afgekapt: false };
   }
-  return { producten, volledig: true, afgekapt };
+  const hoort = new Set(eigen.map((p) => p.id));
+  return { producten: uniek([...beste.filter((p) => hoort.has(p.id)), ...eigen], (p) => p.id), afgekapt: false };
 }
 
 export type Zoekresultaat = {
   listing: ListingData;
   /** Is er een filter gekozen? Zonder producten toont de pagina dan de lijst (met "filters wissen") en niet de lege staat. */
   gefilterd: boolean;
-  categories: Categoriesuggestie[];
-  pages: Paginasuggestie[];
-};
+  /** Bij een deel van het gevonden behang is de kleur nog niet ingevuld: de kleurfilter zegt dat erbij, zoals op de afdeling. */
+  behangZonderKleur: boolean;
+  /** "Bedoelt u …?": enkel bij een tikfout, en als er geen afdeling of dienst gevonden is. */
+  bedoeld?: string;
+} & Wegen;
 
 type RawOverig = { predictiveSearch: { collections: { handle: string }[] } | null; search: { nodes: { handle?: string; title?: string }[] } };
 
 /** Categorieën en pagina's bij de zoekterm. Bijzaak: lukt dit niet, dan toont de pagina gewoon de producten. */
-async function zoekOverig(q: string, opties: StorefrontOpties): Promise<Pick<Zoekresultaat, "categories" | "pages">> {
+async function zoekOverig(q: string, opties: StorefrontOpties): Promise<Wegen> {
+  const eigen = await wegenVoor(q);
   try {
     const [r, tree] = await Promise.all([storefront<RawOverig>(OVERIG, { q }, opties), catalog.getTree()]);
-    return {
-      categories: uniek((r.predictiveSearch?.collections ?? []).map((c) => categorieVanCollectie(tree, c.handle)), (c) => c.id),
-      pages: uniek(r.search.nodes.map((p) => (p.handle ? paginaVanShopify(p.handle, p.title ?? p.handle) : undefined)), (p) => p.href),
-    };
+    return metShopify(
+      eigen,
+      (r.predictiveSearch?.collections ?? []).map((c) => categorieVanCollectie(tree, c.handle)),
+      r.search.nodes.map((p) => (p.handle ? paginaVanShopify(p.handle, p.title ?? p.handle) : undefined)),
+    );
   } catch (e) {
     console.warn("[zoeken] categorieën en pagina's niet opgehaald:", (e as Error).message);
-    return { categories: [], pages: [] };
+    return eigen;
   }
 }
 
 /**
- * De zoekresultaten voor /zoeken: zoekterm, filters, sortering en lengte van de lijst uit de URL. Gooit een fout
- * als Shopify niet antwoordt; de pagina toont dan een foutmelding.
+ * De zoekresultaten voor /zoeken: zoekterm, filters, sortering en lengte van de lijst uit de URL. Gooit een
+ * fout als Shopify niet antwoordt; de pagina toont dan een foutmelding.
  *
- * Verzoeken naar Shopify: staat er een mogelijke filter in de URL, dan eerst de filters van de
- * zoekterm (de URL bevat waarde-ID's, Shopify verwacht zijn eigen invoer per waarde). Daarna
- * tegelijk: de product-ID's, de filters bij de keuze, en de categorieën en pagina's.
+ * De zoekresultaten hebben geen losse pagina's (ze horen niet in de index): de lijst begint altijd vooraan
+ * en "meer tonen" verlengt haar met ?tot= (ListState › lastPage, lib/catalog/filters.ts).
  */
 export async function zoekResultaten(q: string, searchParams: SearchParamsRecord, opties: StorefrontOpties = {}): Promise<Zoekresultaat> {
   const o: StorefrontOpties = { timeoutMs: TIMEOUT_MS, ...opties };
-  const params = toUrlParams(searchParams);
-  const sort = ZOEK_SORTERINGEN.find((s) => s.value === params.get("sorteer"))?.value ?? ZOEK_SORTERINGEN[0].value;
-  // De zoekresultaten hebben geen losse pagina's (ze horen niet in de index): de lijst begint altijd
-  // vooraan en "meer tonen" verlengt haar met ?tot= (ListState › lastPage, lib/catalog/filters.ts).
-  const page = Math.min(MAX_PAGINA, Math.max(1, Number.parseInt(params.get("tot") ?? "1", 10) || 1));
+  const zonderPagina: SearchParamsRecord = { ...searchParams, pagina: undefined };
 
-  const overig = zoekOverig(q, o);
-  const kanFilterZijn = [...params.keys()].some((k) => !GEEN_FILTER.has(k));
-  const basis = kanFilterZijn ? bronnenVan((await storefront<{ search: { productFilters: RawFilter[] } }>(BASIS, { q }, o)).search.productFilters) : [];
-  const { selection, inputs, prijs } = leesKeuze(params, basis);
-  const alle = prijs ? [...inputs, { price: prijsBereik(prijs) }] : inputs;
-
-  // Prijs oplopend: Shopify zet producten op aanvraag (€ 0) vooraan. Op de site staan die bij een
-  // prijssortering achteraan (zoals op elke lijst), dus eerst de producten met een prijs, dan de rest.
-  // Beide delen sorteert en pagineert Shopify zelf.
-  const fasen: Fase[] =
-    sort === "prijs-af"
-      ? [{ filters: alle, sortKey: "PRICE", reverse: true }]
-      : sort === "prijs-op"
-        ? prijs
-          ? [{ filters: alle, sortKey: "PRICE", reverse: false }]
-          : [
-              { filters: [...inputs, { price: { min: 0.01 } }], sortKey: "PRICE", reverse: false },
-              { filters: [...inputs, { price: { min: 0, max: 0 } }], sortKey: "RELEVANCE", reverse: false },
-            ]
-        : [{ filters: alle, sortKey: "RELEVANCE", reverse: false }];
-
-  const klassen = Object.fromEntries(PRICE_BUCKETS.map((k, i) => [`p${i}`, [...inputs, { price: prijsBereik(k) }]]));
-  type RawFacetten = { search: { productFilters: RawFilter[] } } & Record<string, { totalCount: number }>;
-  // Eén kaart meer dan getoond: zo weten we zeker of er nog een volgende is.
-  const [gevonden, facetten, rest] = await Promise.all([
-    haalProducten(q, fasen, page * PAGE_SIZE + 1, o),
-    storefront<RawFacetten>(FACETTEN, { q, filters: alle, ...klassen }, o),
-    overig,
-  ]);
-
-  const filters = facetten.search.productFilters;
-  const bronnen = basis.length ? basis : bronnenVan(filters);
-  const items = gevonden.producten.slice(0, page * PAGE_SIZE).map(kaartVan);
-  const meer = gevonden.producten.length > items.length;
+  const tree = await catalog.getTree();
+  const [{ producten, afgekapt }, rest] = await Promise.all([haalProducten(q, o), zoekOverig(q, o)]);
+  const listing = buildListing(
+    producten.map((p) => toListingItem(p, tree)),
+    zonderPagina,
+    facetLabelsFor(tree),
+    undefined,
+    undefined,
+    ZOEK_SORTERINGEN,
+  );
+  const behang = new Set((await catalog.getProductsInCategory("c02")).map((p) => p.id));
+  const gevondenBehang = producten.filter((p) => behang.has(p.id));
+  const gefilterd = Object.keys(listing.state.selection).length > 0;
+  const bedoeld = !gefilterd && !rest.opMaat && rest.categories.length + rest.pages.length === 0 ? await bedoeldeTerm(q) : undefined;
   return {
-    listing: {
-      items,
-      total: gevonden.volledig && !gevonden.afgekapt ? gevonden.producten.length : null,
-      // Voorbij de laatste pagina die Shopify kan geven is er geen "meer tonen".
-      hasMore: meer && page < MAX_PAGINA,
-      afgekapt: gevonden.afgekapt || (meer && page >= MAX_PAGINA),
-      groups: bouwGroepen(filters, bronnen, selection, PRICE_BUCKETS.map((_, i) => (facetten[`p${i}`]?.totalCount ?? 0) > 0)),
-      state: { selection, sort, offersOnly: false, page: 1, lastPage: page },
-      hasOffers: false,
-      sorts: ZOEK_SORTERINGEN,
-    },
-    gefilterd: Object.keys(selection).length > 0,
+    listing: afgekapt
+      ? { ...listing, total: null, afgekapt: true, groups: listing.groups.map((g) => ({ ...g, options: g.options.filter((x) => x.count !== 0 || listing.state.selection[g.def.key]?.includes(x.value)).map((x) => ({ ...x, count: undefined })) })) }
+      : listing,
+    gefilterd,
+    behangZonderKleur: gevondenBehang.filter((p) => !p.facets.kleur?.length).length > gevondenBehang.length / 20,
+    bedoeld,
     ...rest,
   };
 }
