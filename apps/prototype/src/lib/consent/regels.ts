@@ -16,7 +16,7 @@ export const CATEGORIEEN: { sleutel: keyof Keuze; titel: string; uitleg: string;
   {
     sleutel: "analytics",
     titel: "Statistieken",
-    uitleg: "Wij meten welke pagina’s en producten bekeken worden en of een bezoek tot een bestelling leidt (Shopify Analytics). Zo verbeteren wij onze webshop.",
+    uitleg: "Wij meten welke pagina’s en producten bekeken worden, hoe u de site gebruikt (ook met opnames van uw klikken en scrollen) en of een bezoek tot een bestelling leidt (Shopify Analytics en PostHog). Zo verbeteren wij onze webshop.",
     actief: true,
   },
   {
@@ -28,7 +28,7 @@ export const CATEGORIEEN: { sleutel: keyof Keuze; titel: string; uitleg: string;
 ];
 
 /** Versie van het cookiebeleid waarvoor toestemming gevraagd wordt. Verhogen = opnieuw vragen. */
-export const BELEID_VERSIE = 1;
+export const BELEID_VERSIE = 2;
 
 /**
  * Hoe lang een keuze geldt. De Gegevensbeschermingsautoriteit noemt 6 maanden "in beginsel

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect } from "react";
 import { routes } from "@/lib/routes";
 import { SITE } from "@/lib/site/config";
@@ -9,6 +10,7 @@ import { SITE } from "@/lib/site/config";
 export default function Fout({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    posthog.captureException(error);
   }, [error]);
   return (
     <div className="shell-inset py-16 text-center lg:py-24">

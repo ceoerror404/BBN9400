@@ -825,7 +825,7 @@ const JURIDISCH_BIJGEWERKT = "2026-12-28";
  */
 const METEN = process.env.SHOPIFY_ANALYTICS === "1" || process.env.SHOPIFY_ANALYTICS === "test";
 const MAND_BIJ_SHOPIFY = process.env.NEXT_PUBLIC_SHOPIFY_WINKELMAND === "1";
-const COOKIES_BIJGEWERKT = METEN || MAND_BIJ_SHOPIFY ? "2026-11-16" : JURIDISCH_BIJGEWERKT;
+const COOKIES_BIJGEWERKT = METEN || MAND_BIJ_SHOPIFY ? "2026-12-29" : JURIDISCH_BIJGEWERKT;
 
 /** Cookiepagina zolang er niets gemeten wordt en de winkelmand lokaal blijft. */
 const COOKIES_ZONDER_METINGEN: InfoPage["sections"] = [
@@ -898,11 +898,14 @@ const COOKIES_MET_SHOPIFY: InfoPage["sections"] = [
         {
           heading: "Statistieken, enkel met uw toestemming",
           paragraphs: [
-            "Geeft u toestemming, dan meten wij hoe onze webshop gebruikt wordt: welke pagina’s, categorieën en producten bekeken worden, waarnaar gezocht wordt, wat in een winkelmand komt en of een bezoek tot een bestelling leidt. Daarbij horen technische gegevens zoals het type browser, de pagina waarvan u kwam en uw IP-adres. Wij gebruiken die cijfers enkel om onze webshop te verbeteren.",
+            "Geeft u toestemming, dan meten wij hoe onze webshop gebruikt wordt: welke pagina’s, categorieën en producten bekeken worden, waarnaar gezocht wordt, wat in een winkelmand komt en of een bezoek tot een bestelling leidt. Daarbij horen technische gegevens zoals het type browser, de pagina waarvan u kwam en uw IP-adres. Wij kunnen ook uw klikken, scrollen en muisbewegingen opnemen en later als een opname van uw bezoek bekijken, en foutmeldingen van de site registreren. Wat u in invulvelden typt, wordt in die opnames afgeschermd. Wij gebruiken dit alles enkel om onze webshop te verbeteren.",
             "• _shopify_analytics (cookie, 1 jaar): herkent uw browser en uw bezoek, zodat bezoeken correct geteld worden.",
             ...(MAND_BIJ_SHOPIFY ? ["• cartLastUpdatedAt (lokale opslag): voorkomt dat een wijziging van uw winkelmand twee keer geteld wordt."] : []),
-            "De metingen gaan naar Shopify, dat ze in onze opdracht verwerkt (Shopify Analytics). Wij delen ze niet met advertentienetwerken. Over de verwerking van gegevens buiten de Europese Economische Ruimte leest u meer in onze privacyverklaring.",
-            "Zonder uw toestemming plaatsen wij deze cookie niet en meten wij uw bezoek niet. Trekt u uw toestemming in, dan wordt de cookie verwijderd.",
+            "• ph_…_posthog en namen die daarmee beginnen (cookies en lokale opslag, 1 jaar): herkennen uw browser en uw bezoek voor PostHog.",
+            "• __ph_opt_in_out_… (lokale opslag): onthoudt of PostHog mag meten.",
+            "• ph_…_window_id en ph_…_primary_window_exists (sessieopslag, tot u het tabblad sluit): houden de opname van uw bezoek samen.",
+            "De metingen gaan naar Shopify (Shopify Analytics) en PostHog (op servers in de Europese Unie), die ze in onze opdracht verwerken. Wij delen ze niet met advertentienetwerken. Over de verwerking van gegevens buiten de Europese Economische Ruimte leest u meer in onze privacyverklaring.",
+            "Zonder uw toestemming plaatsen wij deze cookies niet en meten wij uw bezoek niet. Trekt u uw toestemming in, dan stopt de meting en worden de cookies verwijderd.",
           ],
         },
         {
@@ -1262,7 +1265,7 @@ export const INFO_PAGES: InfoPage[] = [
       {
         heading: "Met wie delen wij uw gegevens?",
         paragraphs: [
-          "Wij werken met enkele dienstverleners die gegevens in onze opdracht verwerken. Onze webshop en de bijbehorende klantgegevens worden beheerd via Shopify. Deze website wordt gehost door een externe hostingprovider. Met deze verwerkers maken wij de nodige afspraken, zodat zij uw gegevens enkel volgens onze instructies en met passende beveiliging verwerken.",
+          `Wij werken met enkele dienstverleners die gegevens in onze opdracht verwerken. Onze webshop en de bijbehorende klantgegevens worden beheerd via Shopify.${METEN ? " Voor statistieken over het gebruik van de site werken wij, met uw toestemming, ook met PostHog, dat de gegevens in de Europese Unie bewaart." : ""} Deze website wordt gehost door een externe hostingprovider. Met deze verwerkers maken wij de nodige afspraken, zodat zij uw gegevens enkel volgens onze instructies en met passende beveiliging verwerken.`,
           "Sommige van deze dienstverleners kunnen gegevens verwerken buiten de Europese Economische Ruimte. Dat gebeurt dan enkel met de waarborgen die de AVG voorschrijft, zoals een adequaatheidsbesluit van de Europese Commissie of de standaardcontractbepalingen van de Europese Commissie. Daarnaast geven wij gegevens enkel door wanneer de wet ons daartoe verplicht.",
         ],
       },
@@ -1273,7 +1276,7 @@ export const INFO_PAGES: InfoPage[] = [
           "• Klant- en projectgegevens, zoals maten, offertes en bestellingen: zolang dat nodig is voor de uitvoering, de wettelijke garantie en eventuele nabestellingen, en in principe tot vijf jaar na de laatste levering of plaatsing.",
           "• Facturen en boekhoudkundige stukken: zolang de wettelijke bewaartermijnen dat vereisen.",
           "• Nieuwsbrief: tot u zich uitschrijft.",
-          ...(METEN ? ["• Statistieken: de cookie die uw bezoek herkent, blijft hoogstens één jaar staan en verdwijnt zodra u uw toestemming intrekt. Uw cookiekeuze vragen wij om de 6 maanden opnieuw."] : []),
+          ...(METEN ? ["• Statistieken: de cookies die uw bezoek herkennen, blijven hoogstens één jaar staan en verdwijnen zodra u uw toestemming intrekt. Uw cookiekeuze vragen wij om de 6 maanden opnieuw."] : []),
           "Daarna verwijderen of anonimiseren wij uw gegevens.",
         ],
       },

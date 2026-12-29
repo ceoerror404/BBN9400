@@ -28,10 +28,13 @@ const dev = process.env.NODE_ENV !== "production";
 const metenAan = process.env.SHOPIFY_ANALYTICS === "1" || process.env.SHOPIFY_ANALYTICS === "test";
 const shopifyScripts = metenAan ? " https://cdn.shopify.com" : "";
 const shopifyMeetserver = metenAan ? " https://monorail-edge.shopifysvc.com" : "";
+// PostHog loopt via de rewrites hieronder (/ingest op ons eigen domein): 'self' volstaat voor script-src en
+// connect-src. Enkel de worker van de sessieopname (blob:) vraagt een eigen regel.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${shopifyScripts}${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self' blob:",
   "img-src 'self' data: blob: https://cdn.shopify.com",
   "font-src 'self' data:",
   `connect-src 'self'${shopifyMeetserver}${dev ? " ws: wss:" : ""}`,
@@ -50,6 +53,9 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
+
+const posthogApi = new URL(process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://eu.i.posthog.com").hostname;
+const posthogAssets = posthogApi.replace(".i.posthog.com", "-assets.i.posthog.com");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -70,7 +76,13 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     // Browsers vragen dit adres ook zelf op, los van <link rel="icon"> (layout.tsx).
-    return [{ source: "/favicon.ico", destination: "/brand/mascotte.png" }];
+    return [
+      { source: "/favicon.ico", destination: "/brand/mascotte.png" },
+      // PostHog-reverse proxy; de regio volgt NEXT_PUBLIC_POSTHOG_HOST (eu.i.posthog.com of us.i.posthog.com).
+      { source: "/ingest/static/:path*", destination: `https://${posthogAssets}/static/:path*` },
+      { source: "/ingest/array/:path*", destination: `https://${posthogAssets}/array/:path*` },
+      { source: "/ingest/:path*", destination: `https://${posthogApi}/:path*` },
+    ];
   },
   async redirects() {
     // Gewone pagina's van de oude WooCommerce-site (brunic.be, page-sitemap 20/10/2026).

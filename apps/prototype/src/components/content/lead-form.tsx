@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { verstuurAanvraag } from "@/lib/leads/actions";
@@ -97,6 +98,16 @@ function useVersturen() {
       for (const g of o.producten) data.append("product", g.waarde);
       for (const f of fotos.bestanden) data.append("fotos", f, f.name);
       const antwoord = await verstuurFormulier(verstuurAanvraag, data, geopend);
+      if (antwoord.status === "ok") {
+        posthog.capture("lead_form_submitted", {
+          lead_type: velden.soort,
+          page_path: pathname,
+          product_count: o.producten.length,
+          photo_count: fotos.bestanden.length,
+          photos_lost: Boolean(antwoord.fotos),
+          marketing_opt_in: data.get("marketing") === "on",
+        });
+      }
       if (antwoord.status === "ok") setVerstuurd({ regels: o.samenvatting(data, antwoord.fotos), fotos: antwoord.fotos });
       else weiger(antwoord.velden ?? {}, antwoord.message);
     } finally {
@@ -122,7 +133,7 @@ function Bedankt({ wat, verstuurd: { regels, fotos } }: { wat: string; verstuurd
   const kop = useRef<HTMLHeadingElement>(null);
   useEffect(() => kop.current?.focus(), []);
   return (
-    <section aria-labelledby={id} className="rounded-[var(--radius-tile)] bg-mist p-5 md:p-7">
+    <section aria-labelledby={id} className="ph-no-capture rounded-[var(--radius-tile)] bg-mist p-5 md:p-7">
       <h2 ref={kop} id={id} tabIndex={-1} className="titel-klein outline-none">
         Uw {wat} is binnen
       </h2>

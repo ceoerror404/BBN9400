@@ -103,6 +103,12 @@ export const openVoorkeuren = () => zet({ paneel: "voorkeuren", fout: "" });
 /** Sluiten is geen keuze: zonder geldige keuze komt de melding terug. */
 export const sluitVoorkeuren = () => zet({ paneel: toestand.geladen && !toestand.keuze ? "melding" : "dicht", fout: "" });
 
+/** Voor code buiten React: meteen de huidige toestand, daarna elke wijziging. */
+export function volgToestemming(l: (nu: Toestand) => void): void {
+  luisteraars.add(() => l(toestand));
+  l(toestand);
+}
+
 export function useToestemming(): Toestand {
   return useSyncExternalStore(
     (l) => {

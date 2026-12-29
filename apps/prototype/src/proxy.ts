@@ -50,6 +50,14 @@ export function proxy(request: NextRequest) {
   // Een gewone URL, niet request.nextUrl: die zet de streep bij het opbouwen van het adres terug.
   const url = new URL(request.url);
 
+  // PostHog-ingestie (rewrites in next.config.ts): de API-paden eindigen op een streep (/ingest/e/) en mogen niet omgeleid worden.
+  if (url.pathname.startsWith("/ingest/")) {
+    // PostHog krijgt onze cookies (winkelmand, sessie) niet mee.
+    const headers = new Headers(request.headers);
+    headers.delete("cookie");
+    return NextResponse.next({ request: { headers } });
+  }
+
   const shopify = shopifyRoute(request, url.pathname);
   if (shopify) return shopify;
 
@@ -77,4 +85,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(url, 308);
 }
 
-export const config = { matcher: ["/product/:slug", "/(.*)/", "/api/cart", "/api/:versie/graphql.json"] };
+export const config = { matcher: ["/ingest/:path*", "/product/:slug", "/(.*)/", "/api/cart", "/api/:versie/graphql.json"] };

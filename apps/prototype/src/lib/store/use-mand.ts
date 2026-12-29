@@ -1,5 +1,6 @@
 "use client";
 
+import posthog from "posthog-js";
 import { useEffect, useRef, useState } from "react";
 import { SITE } from "@/lib/site/config";
 import { lopendeKassa, SHOPIFY_CART, useCart } from "./stores";
@@ -86,6 +87,7 @@ export function useAfrekenen() {
           // Lokale mand: onthouden welke cart naar de kassa ging; na betaling verdwijnen die regels
           // (kassa-opvolging.tsx). De Shopify-mand verdwijnt vanzelf zodra ze afgerekend is.
           if (data.cartId && !SHOPIFY_CART) lopendeKassa.start(data.cartId, lines);
+          posthog.capture("checkout_started", { line_count: lines.length, variant_ids: lines.map((l) => l.variantId) });
           window.location.href = data.checkoutUrl;
           // De knop blijft op "Even geduld…" tot de kassa geladen is.
           return;

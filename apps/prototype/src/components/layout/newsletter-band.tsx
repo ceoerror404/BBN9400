@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { schrijfIn } from "@/lib/leads/actions";
@@ -50,7 +51,9 @@ export function NewsletterBand() {
     const fout = nieuwsbriefFout(String(data.get("email") ?? "").trim());
     if (fout) return setState({ status: "fout", velden: { email: fout } });
     setBezig(true);
-    setState(await verstuurFormulier(schrijfIn, data, geopend));
+    const antwoord = await verstuurFormulier(schrijfIn, data, geopend);
+    if (antwoord.status === "ok") posthog.capture("newsletter_subscribed", { page_path: pathname });
+    setState(antwoord);
     setBezig(false);
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
@@ -43,6 +44,7 @@ export function WishlistButton({
     e.preventDefault();
     e.stopPropagation();
     const res = wish.toggle(productId, variantId);
+    if (res === "toegevoegd") posthog.capture("wishlist_product_added", { product_id: productId, variant_id: variantId ?? null, product_title: title, placement: variant });
     setMsg(
       {
         toegevoegd: `${title} staat op uw verlanglijst.`,

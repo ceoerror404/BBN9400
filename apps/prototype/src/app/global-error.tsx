@@ -1,5 +1,6 @@
 "use client";
 
+import posthog from "posthog-js";
 import { useEffect, type CSSProperties } from "react";
 import { SITE } from "@/lib/site/config";
 import "./globals.css";
@@ -14,6 +15,7 @@ const LETTERS = { "--font-poppins": '"Segoe UI"', "--font-fraunces": "Georgia" }
 export default function GlobaleFout({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
     console.error(error);
+    posthog.captureException(error);
   }, [error]);
   return (
     <html lang="nl-BE" style={LETTERS}>

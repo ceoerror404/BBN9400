@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Product, ProductOption, Variant } from "@/lib/catalog/types";
 import {
@@ -439,8 +440,19 @@ export function ProductView({
     // Vóór het paneel opent: dat krijgt een eigen stap in de geschiedenis.
     if (oude) schrijfWijzig(null);
     const res = await voegToe({ productId: product.id, variantId: variant.id, quantity: aantal, max: product.quantity.max, vervangt: oude });
-    if (res.status === "toegevoegd") setVervangt(undefined);
-    else if (oude) schrijfWijzig(oude);
+    if (res.status === "toegevoegd") {
+      setVervangt(undefined);
+      posthog.capture("product_added_to_cart", {
+        product_id: product.id,
+        product_title: product.title,
+        product_brand: product.brand ?? null,
+        variant_id: variant.id,
+        quantity: aantal,
+        unit,
+        line_total: totaal,
+        replaced_existing_line: Boolean(oude),
+      });
+    } else if (oude) schrijfWijzig(oude);
     if (res.status === "maximum") {
       setError(
         maximumZin(product.quantity.max ?? res.quantity, unit, res.quantity),
