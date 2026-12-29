@@ -12,7 +12,17 @@ import { zonderPersoonsgegevens } from "./payloads";
  *
  * `posthog.capture(…)` elders op de site doet niets zolang er niet gestart is.
  */
-const token = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim();
+const SLEUTEL_SITE = "phc_kBXxQED8m8aNmg2DpsHzYwuNaiZELD2s8ryKwzVurbb8";
+
+/**
+ * Projectsleutel (phc_…): publiek, elke browser krijgt hem; er kan enkel mee verstuurd worden, niets gelezen.
+ * De omgevingsvariabele gaat voor. Zonder variabele meet enkel de echte site, geen previews of lokale versies.
+ */
+function projectSleutel() {
+  const uitOmgeving = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN?.trim();
+  if (uitOmgeving) return uitOmgeving;
+  return /^(www\.)?brunic\.be$/.test(window.location.hostname) ? SLEUTEL_SITE : undefined;
+}
 
 let gestart = false;
 let actief = false;
@@ -50,6 +60,7 @@ function start(sleutel: string) {
 }
 
 export function koppelPostHog() {
+  const token = projectSleutel();
   if (!token) return;
   volgToestemming(({ keuze }) => {
     const mag = Boolean(keuze?.analytics);
