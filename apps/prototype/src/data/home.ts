@@ -33,11 +33,11 @@ export const HERO = {
   ] as { soort: "stof" | "tapijt" | "behang"; label: string; kort: string; naam: string; product: string; variant?: string; staal: string }[],
 };
 
-/** "Wat zoekt u?": elke productgroep staat hier één keer, met de woorden van het menu. */
+/** "Wat zoekt u?": met de woorden van het menu. Vasttapijt heeft een eigen ingang naast Vloerbekleding (30/12/2026). */
 export const INGANGEN: { title: string; doel: Doel; image: TegelBeeld }[] = [
   { title: "Gordijnen & stoffen", doel: { categoryId: "c05" }, image: BEELD.ingangGordijnen },
   { title: "Behang", doel: { categoryId: "c02" }, image: BEELD.ingangBehang },
-  { title: "Vinyl", doel: { categoryId: "s-vloerbekleding-vinyl" }, image: BEELD.ingangVloer },
+  { title: "Vloerbekleding", doel: { categoryId: "c04" }, image: BEELD.ingangVloer },
   { title: "Vasttapijt", doel: { categoryId: "s-vloerbekleding-vasttapijt" }, image: BEELD.ingangVasttapijt },
   { title: "Tapijten", doel: { categoryId: "c03" }, image: BEELD.ingangTapijten },
   { title: "Raamdecoratie op maat", doel: { href: routes.service("raamdecoratie-op-maat") }, image: BEELD.dienstRaamdecoratie },
