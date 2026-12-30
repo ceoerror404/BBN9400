@@ -49,6 +49,7 @@ const ANDERE_NAAM: { woorden: string[]; categorie: string }[] = [
   // "Isolerend" staat er niet bij: dat zoekt een klant ook bij vinyl en ondertapijt.
   { woorden: ["verduisterend", "verduistering", "lichtdempend"], categorie: "s-stoffen-isolerend-verduisterend" },
   { woorden: ["tapis plein", "vast tapijt"], categorie: "s-vloerbekleding-vasttapijt" },
+  { woorden: ["click vinyl", "clickvinyl", "klikvinyl", "klik vinyl", "pvc vloer", "lvt"], categorie: "s-vloerbekleding-click-vinyl" },
   { woorden: ["behangpapier", "wandbekleding"], categorie: "c02" },
   { woorden: ["tuintapijt", "tuin tapijt", "terrastapijt", "terras tapijt", "balkontapijt", "balkon tapijt"], categorie: "s-tapijten-binnen-buiten" },
 ];

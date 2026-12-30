@@ -38,7 +38,7 @@ const OUDE_CATEGORIE: Record<string, string[]> = {
   // Vloerbekleding
   vloerbekleding: ["/catalogus/vloerbekleding"],
   vinylvloeren: ["/catalogus/vloerbekleding/vinyl", "/catalogus/vloerbekleding"],
-  "click-vinyl": ["/catalogus/vloerbekleding/vinyl", "/catalogus/vloerbekleding"],
+  "click-vinyl": ["/catalogus/vloerbekleding/click-vinyl", "/catalogus/vloerbekleding/vinyl", "/catalogus/vloerbekleding"],
   vasttapijt: ["/catalogus/vloerbekleding/vasttapijt", "/catalogus/vloerbekleding"],
   grastapijt: ["/catalogus/vloerbekleding/grastapijt", "/catalogus/vloerbekleding"],
   "rubber-coco-antivuilmatten": ["/catalogus/vloerbekleding/antivuilmatten", "/catalogus/vloerbekleding/coco", "/catalogus/vloerbekleding/rubber", "/catalogus/vloerbekleding"],

@@ -75,6 +75,10 @@ export const CATEGORIE_TEKST: Record<string, { subtitle?: string; intro: string 
     intro:
       "Vinyl koopt u per m². De rol is meestal 2, 3 of 4 m breed. Is uw kamer 3,80 m breed, neem dan 4 m en u hebt geen naad. Vinyl kan tegen vocht. U kunt het dus ook in de keuken of de badkamer leggen.",
   },
+  "vloerbekleding-click-vinyl": {
+    intro:
+      "Click vinyl zijn planken of tegels die u in elkaar klikt, zonder lijm. U koopt het per doos. Bij elk product staat hoeveel m² er in een doos zit. Staat er bij een vloer geen prijs, vraag dan een offerte aan.",
+  },
   "vloerbekleding-vasttapijt": {
     intro:
       "Wordt er veel gelopen, zoals op de trap of in de gang, neem dan een sterk vasttapijt met korte lussen. In een slaapkamer mag het zachter zijn. Hebt u een kat of een hond, let dan op met lussen: nagels kunnen erin haken.",

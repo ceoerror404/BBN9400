@@ -16,7 +16,7 @@ const DUBBELTIK_MS = 500;
 const DUBBELTIK_PX = 40;
 
 /** Eén regel uitleg onder een afdeling waarvan de naam te weinig zegt. */
-const UITLEG: Record<string, string> = { c04: "Vinyl, vasttapijt en tapijttegels", c03: "Vloerkleden, ook op maat" };
+const UITLEG: Record<string, string> = { c04: "Vinyl, click vinyl, vasttapijt en tapijttegels", c03: "Vloerkleden, ook op maat" };
 
 /**
  * Gsm-menu: eerst de producten met een kleine foto, dan hulp en maatwerk, dan bellen. Een afdeling
